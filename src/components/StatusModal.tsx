@@ -1,7 +1,7 @@
 import { Settings } from 'lucide-react';
-import { GAME_ASSETS } from '../game/assets';
 import { UI_STRINGS } from '../game/i18n';
 import type { Language } from '../game/types';
+import { TazhibFrame } from './TazhibFrame';
 
 interface StatusModalProps {
   kind: 'paused' | 'chapterClear' | 'victory' | 'defeat';
@@ -72,44 +72,36 @@ export function StatusModal({
       aria-modal="true"
       aria-label={heading}
     >
-      <div className="relative w-full max-w-md overflow-hidden rounded-xl shadow-[0_28px_64px_rgba(4,8,14,0.92)]">
-        <img
-          src={GAME_ASSETS.persianMenuFrameOrnate}
-          alt=""
-          aria-hidden="true"
-          referrerPolicy="no-referrer"
-          className="pointer-events-none absolute inset-0 h-full w-full object-fill"
-        />
-
-        <div className="relative z-10 flex flex-col px-[15%] py-[16%] text-center">
-          <h2 className="font-display text-shadow-epic text-3xl font-bold text-[#f2ca78]">
+      <TazhibFrame maxWidthClass="max-w-[440px]">
+        <div className="my-auto flex flex-col py-1 text-center">
+          <h2 className="font-display text-shadow-epic text-xl font-bold leading-snug text-[#f2ca78] sm:text-2xl">
             {heading}
           </h2>
-          <p className="mt-2 text-xs leading-6 text-[#e4d5b9]/90 sm:text-sm">{sub}</p>
+          <p className="mt-1.5 text-[11px] leading-5 text-[#e4d5b9]/90 sm:text-xs">{sub}</p>
 
-          <div className="mt-4 grid grid-cols-3 gap-2 border-y border-[#d8a449]/35 py-3.5">
+          <div className="mt-3 grid grid-cols-3 gap-1.5 border-y border-[#d8a449]/35 py-2.5 sm:mt-4 sm:py-3">
             <div>
-              <p className="font-num text-xl font-bold text-[#f7eedc]">{stats.score}</p>
-              <p className="mt-0.5 text-[11px] text-[#cbb896]">{s.scoreLabel}</p>
+              <p className="font-num text-base font-bold text-[#f7eedc] sm:text-lg">{stats.score}</p>
+              <p className="text-[10px] text-[#cbb896]">{s.scoreLabel}</p>
             </div>
             <div>
-              <p className="font-num text-xl font-bold text-[#5dd6cc]">{stats.parries}</p>
-              <p className="mt-0.5 text-[11px] text-[#cbb896]">{s.parryLabel}</p>
+              <p className="font-num text-base font-bold text-[#5dd6cc] sm:text-lg">{stats.parries}</p>
+              <p className="text-[10px] text-[#cbb896]">{s.parryLabel}</p>
             </div>
             <div>
-              <p className="font-num text-xl font-bold text-[#ecc06d]">
+              <p className="font-num text-base font-bold text-[#ecc06d] sm:text-lg">
                 {formatTime(stats.elapsedSec)}
               </p>
-              <p className="mt-0.5 text-[11px] text-[#cbb896]">{s.timeLabel}</p>
+              <p className="text-[10px] text-[#cbb896]">{s.timeLabel}</p>
             </div>
           </div>
 
-          <div className="mt-5 flex flex-col gap-2.5">
+          <div className="mt-3.5 flex flex-col gap-2 sm:mt-4">
             {kind === 'paused' && onResume && (
               <button
                 type="button"
                 onClick={onResume}
-                className="btn-primary-persian w-full cursor-pointer rounded-md px-5 py-3 text-sm font-bold"
+                className="btn-primary-persian w-full cursor-pointer rounded-md px-3 py-2.5 text-xs font-bold sm:text-sm"
               >
                 {s.resumeBtn}
               </button>
@@ -119,7 +111,7 @@ export function StatusModal({
                 type="button"
                 data-start="true"
                 onClick={onNextChapter}
-                className="btn-primary-persian w-full cursor-pointer rounded-md px-5 py-3 text-sm font-bold"
+                className="btn-primary-persian w-full cursor-pointer rounded-md px-3 py-2.5 text-xs font-bold sm:text-sm"
               >
                 {s.nextChapterBtn}
               </button>
@@ -129,7 +121,7 @@ export function StatusModal({
                 type="button"
                 data-start="true"
                 onClick={onRestart}
-                className="btn-primary-persian w-full cursor-pointer rounded-md px-5 py-3 text-sm font-bold"
+                className="btn-primary-persian w-full cursor-pointer rounded-md px-3 py-2.5 text-xs font-bold sm:text-sm"
               >
                 {kind === 'victory' ? s.restartEpicBtn : s.tryAgainBtn}
               </button>
@@ -138,38 +130,39 @@ export function StatusModal({
               <button
                 type="button"
                 onClick={onRestart}
-                className="btn-secondary-persian w-full cursor-pointer rounded-md px-5 py-2.5 text-sm font-semibold"
+                className="btn-secondary-persian w-full cursor-pointer rounded-md px-3 py-2 text-xs font-semibold"
               >
                 {s.restartStageBtn}
               </button>
             )}
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-1.5">
               <button
                 type="button"
                 onClick={onOpenCodex}
-                className="btn-secondary-persian cursor-pointer rounded-md px-3 py-2.5 text-xs font-semibold"
+                className="btn-secondary-persian cursor-pointer rounded-md px-2 py-2 text-[11px] font-semibold leading-tight"
               >
                 {s.upgradesCodexBtn}
               </button>
               <button
                 type="button"
                 onClick={onOpenSettings}
-                className="btn-secondary-persian flex cursor-pointer items-center justify-center gap-1.5 rounded-md px-3 py-2.5 text-xs font-semibold"
+                className="btn-secondary-persian flex cursor-pointer items-center justify-center gap-1 rounded-md px-2 py-2 text-[11px] font-semibold leading-tight"
               >
-                <Settings className="h-3.5 w-3.5" />
+                <Settings className="h-3.5 w-3.5 shrink-0" />
                 <span>{s.settingsBtn}</span>
               </button>
             </div>
             <button
               type="button"
               onClick={onTitle}
-              className="cursor-pointer py-1.5 text-xs text-[#cbb896]/90 hover:text-[#f7eedc]"
+              className="cursor-pointer py-1 text-[11px] text-[#cbb896]/90 hover:text-[#f7eedc]"
             >
               {s.backToTitleBtn}
             </button>
           </div>
         </div>
-      </div>
+      </TazhibFrame>
     </div>
   );
 }
+

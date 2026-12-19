@@ -2,11 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   advancePuzzleState,
+  checkFireHazardHit,
   checkStealthDetection,
+  classifySwipeGesture,
   computeAttackDamage,
   computeComboScore,
+  computeHoldProgress,
   computeMaxHp,
   createDefaultSave,
+  detectCircleGesture,
+  detectIsMobileDevice,
   getEnemyStats,
   isInsideBrazierBlast,
   isPerfectParry,
@@ -146,3 +151,43 @@ test('language preference, one-way platform landing, and brazier blast radius re
   assert.equal(isInsideBrazierBlast(500, 120, 610), true);
   assert.equal(isInsideBrazierBlast(500, 120, 660), false);
 });
+
+test('mobile platform detection, gestures, circle pebble throw, fire hazards, and hold progress', () => {
+  assert.equal(
+    detectIsMobileDevice({ hasCoarsePointer: true, maxTouchPoints: 5, userAgent: 'Mozilla/5.0' }),
+    true
+  );
+  assert.equal(
+    detectIsMobileDevice({ hasCoarsePointer: false, maxTouchPoints: 0, userAgent: 'Linux x86_64' }),
+    false
+  );
+  assert.equal(
+    detectIsMobileDevice({ hasCoarsePointer: false, maxTouchPoints: 0, userAgent: 'iPhone OS 18' }),
+    true
+  );
+
+  assert.equal(classifySwipeGesture(0, -110, 180), 'jump');
+  assert.equal(classifySwipeGesture(0, 110, 180), 'crouch');
+  assert.equal(classifySwipeGesture(-120, 8, 180), 'dash-left');
+  assert.equal(classifySwipeGesture(120, -6, 180), 'dash-right');
+  assert.equal(classifySwipeGesture(12, -10, 180), null);
+
+  // Synthetic drawn circles on right & left halves of a 400px screen
+  const makeCircle = (cx: number, cy: number, r: number) =>
+    Array.from({ length: 18 }, (_, i) => {
+      const a = (i / 17) * Math.PI * 1.9;
+      return { x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r };
+    });
+  assert.equal(detectCircleGesture(makeCircle(310, 420, 50), 400), 'right');
+  assert.equal(detectCircleGesture(makeCircle(95, 420, 50), 400), 'left');
+  assert.equal(detectCircleGesture([{ x: 10, y: 10 }, { x: 90, y: 10 }], 400), null);
+
+  assert.equal(checkFireHazardHit({ targetX: 300, targetYOffset: 0, fires: [{ x: 310, radius: 34 }] }), true);
+  assert.equal(checkFireHazardHit({ targetX: 300, targetYOffset: -80, fires: [{ x: 310, radius: 34 }] }), false);
+  assert.equal(checkFireHazardHit({ targetX: 400, targetYOffset: 0, fires: [{ x: 310, radius: 34 }] }), false);
+
+  assert.equal(computeHoldProgress(0, 650), 0);
+  assert.equal(computeHoldProgress(325, 650), 0.5);
+  assert.equal(computeHoldProgress(900, 650), 1);
+});
+

@@ -1,5 +1,5 @@
 import { GAME_ASSETS } from './assets';
-import type { EnemyArchetype, SpeakerId } from './types';
+import type { AllySpeakerId, EnemyArchetype, SpeakerId } from './types';
 
 export interface SlicedSprite {
   canvas: HTMLCanvasElement;
@@ -28,7 +28,12 @@ export interface SpriteBank {
     slashJump: SlicedSprite | null;
     parry: SlicedSprite | null;
     crouch: SlicedSprite | null;
+    crouchWalkA: SlicedSprite | null;
+    crouchWalkB: SlicedSprite | null;
+    stealthLunge: SlicedSprite | null;
+    hurtRecoil: SlicedSprite | null;
   };
+  allies: Partial<Record<AllySpeakerId, SlicedSprite>>;
   enemies: Record<EnemyArchetype, SlicedSprite | null>;
   enemyAnims: Record<EnemyArchetype, EnemyAnimSet>;
   props: {
@@ -355,7 +360,12 @@ export function createEmptySpriteBank(): SpriteBank {
       slashJump: null,
       parry: null,
       crouch: null,
+      crouchWalkA: null,
+      crouchWalkB: null,
+      stealthLunge: null,
+      hurtRecoil: null,
     },
+    allies: {},
     enemies: { scout: null, archer: null, warden: null, assassin: null, boss: null },
     enemyAnims: {
       scout: emptyAnimSet(),
@@ -382,6 +392,8 @@ export function loadSpriteBank(): Promise<SpriteBank> {
       const [
         kenjiImg,
         kenjiImg2,
+        kenjiStealthImg,
+        alliesImg,
         enemyImg,
         scoutAnimImg,
         wardenArcherAnimImg,
@@ -393,6 +405,8 @@ export function loadSpriteBank(): Promise<SpriteBank> {
       ] = await Promise.all([
         loadImage(GAME_ASSETS.kenjiSpriteSheet),
         loadImage(GAME_ASSETS.kenjiActionSheet2),
+        loadImage(GAME_ASSETS.kenjiStealthAnimSheet),
+        loadImage(GAME_ASSETS.persianAlliesSheet),
         loadImage(GAME_ASSETS.enemySpriteSheet),
         loadImage(GAME_ASSETS.enemyScoutAnimSheet),
         loadImage(GAME_ASSETS.enemyWardenArcherAnim),
@@ -428,11 +442,27 @@ export function loadSpriteBank(): Promise<SpriteBank> {
       bank.kenji.slash1 = extractCleanSprite(cleanKenjiSlashSheet, 0.492, 0.14, 0.305, 0.64, 1, { punchPureWhite: true, keepMainComponent: true });
       bank.kenji.parry = extractCleanSprite(kenjiImg, 0.748, 0.12, 0.24, 0.66, 1, { punchPureWhite: true, keepMainComponent: true });
 
-      // Kenji Sheet 2 (4 MORE poses, facing RIGHT -> 8 distinct animation frames!)
+      // Kenji Sheet 2 (4 MORE poses, facing RIGHT)
       bank.kenji.slash2 = extractCleanSprite(kenjiImg2, 0.01, 0.26, 0.32, 0.62, 1, { punchPureWhite: true, keepMainComponent: true });
       bank.kenji.slashJump = extractCleanSprite(kenjiImg2, 0.31, 0.08, 0.23, 0.70, 1, { punchPureWhite: true, keepMainComponent: true });
       bank.kenji.runB = extractCleanSprite(kenjiImg2, 0.515, 0.22, 0.245, 0.66, 1, { punchPureWhite: true, keepMainComponent: true });
       bank.kenji.crouch = extractCleanSprite(kenjiImg2, 0.76, 0.32, 0.225, 0.56, 1, { punchPureWhite: true, keepMainComponent: true });
+
+      // Kenji Stealth & Crouch-Walk Sheet (4 MORE poses -> 12 distinct poses!)
+      bank.kenji.crouchWalkA = extractCleanSprite(kenjiStealthImg, 0.02, 0.29, 0.21, 0.43, 1, { punchPureWhite: true, keepMainComponent: true });
+      bank.kenji.crouchWalkB = extractCleanSprite(kenjiStealthImg, 0.255, 0.29, 0.23, 0.43, 1, { punchPureWhite: true, keepMainComponent: true });
+      bank.kenji.stealthLunge = extractCleanSprite(kenjiStealthImg, 0.50, 0.29, 0.315, 0.43, 1, { punchPureWhite: true, keepMainComponent: true });
+      bank.kenji.hurtRecoil = extractCleanSprite(kenjiStealthImg, 0.818, 0.25, 0.165, 0.48, 1, { punchPureWhite: true, keepMainComponent: true });
+
+      // Full-body Persian Allies Sheet (Mehrafarin, Farhad, Khosrow, Bahram)
+      const meh = extractCleanSprite(alliesImg, 0.02, 0.12, 0.20, 0.86, 1, { punchPureWhite: true, keepMainComponent: true });
+      const far = extractCleanSprite(alliesImg, 0.25, 0.01, 0.25, 0.97, 1, { punchPureWhite: true, keepMainComponent: true });
+      const kho = extractCleanSprite(alliesImg, 0.525, 0.05, 0.24, 0.92, 1, { punchPureWhite: true, keepMainComponent: true });
+      const bah = extractCleanSprite(alliesImg, 0.775, 0.07, 0.21, 0.90, 1, { punchPureWhite: true, keepMainComponent: true });
+      if (meh) bank.allies.mehrafarin = meh;
+      if (far) bank.allies.farhad = far;
+      if (kho) bank.allies.khosrow = kho;
+      if (bah) bank.allies.bahram = bah;
 
       // Enemy Base Sheet 1 (visually facing RIGHT = +1, matching all Turn 3 anim sheets)
       bank.enemies.scout = extractCleanSprite(cleanEnemySheet, 0.02, 0.18, 0.235, 0.62, 1, { punchPureWhite: true, keepMainComponent: true });

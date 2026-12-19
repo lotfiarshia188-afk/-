@@ -235,6 +235,26 @@ export const CHAPTERS: ChapterDefinition[] = [
         hangingBraziers: [
           { id: 'c1z1_hb1', x: 670, height: 270, splashRadius: 150 },
         ],
+        hazards: [
+          { id: 'c1z1_fp1', x: 1155, width: 88 },
+        ],
+        cutscenes: [
+          {
+            id: 'c1z1_cs_meet',
+            triggerX: 355,
+            panToX: 275,
+            speaker: 'mehrafarin',
+            lines: [
+              {
+                speaker: 'mehrafarin',
+                name: 'مهرآفرین',
+                role: 'پزشک و نگهبان خانه دانش',
+                text: 'کمی آهسته‌تر، زخم بازویت تازه بسته شده... آن آتش‌دان‌های روی زمین می‌سوزانند، از رویشان بپر و روی سکوها بالا برو.',
+                emotion: 'warm',
+              },
+            ],
+          },
+        ],
         interactives: [
           {
             id: 'c1z1_codex1',
@@ -251,7 +271,7 @@ export const CHAPTERS: ChapterDefinition[] = [
           },
           {
             id: 'c1z1_ally',
-            x: 240,
+            x: 275,
             kind: 'ally',
             label: 'سخن با مهرآفرین',
             allySpeaker: 'mehrafarin',
@@ -327,6 +347,22 @@ export const CHAPTERS: ChapterDefinition[] = [
         ],
         interactives: [
           {
+            id: 'c1z2_bahram',
+            x: 270,
+            kind: 'ally',
+            label: 'گفتگو با استاد بهرام',
+            allySpeaker: 'bahram',
+            dialogue: [
+              {
+                speaker: 'bahram',
+                name: 'استاد بهرام',
+                role: 'سنگ‌تراش و معمار پیر',
+                text: 'مجرای آب قنات این بالاست. اگر روی نشان سنگی نگه داری یا دکمه تعامل را بزنی، سنگ‌ها دوباره آب را به باغ می‌رسانند.',
+                emotion: 'calm',
+              },
+            ],
+          },
+          {
             id: 'c1z2_puzzle',
             x: 1740,
             kind: 'puzzle',
@@ -372,6 +408,10 @@ export const CHAPTERS: ChapterDefinition[] = [
         musicMode: 'chahargah',
         width: 2250,
         spawnX: 160,
+        companion: { speaker: 'farhad', offsetX: -110, canAssistCombat: true },
+        hazards: [
+          { id: 'c2z1_fp1', x: 980, width: 96 },
+        ],
         introDialogue: [
           {
             speaker: 'farhad',
@@ -465,20 +505,27 @@ export const CHAPTERS: ChapterDefinition[] = [
         id: 'c2_z2',
         chapterIndex: 1,
         zoneIndex: 1,
-        title: 'محراب اسطرلاب مهر',
-        objective: 'با مخفی‌کاری یا نبرد، اسطرلاب برنجی آپادانا را تنظیم کنید',
+        title: 'فرار از دالان شعله‌ور آپادانا',
+        objective: 'پیش از رسیدن دیوار آتش از میان سکوها و شعله‌ها به دروازه برسید',
         backdrop: 'persepolis',
-        lighting: 'golden',
+        lighting: 'crimson',
         musicMode: 'shur',
         width: 2300,
         spawnX: 150,
-        isStealthZone: true,
+        isStealthZone: false,
+        chaseWallSpeed: 88,
+        questKind: 'escape',
+        hazards: [
+          { id: 'c2z2_fp1', x: 640, width: 92 },
+          { id: 'c2z2_fp2', x: 1180, width: 100 },
+          { id: 'c2z2_fp3', x: 1680, width: 94 },
+        ],
         introDialogue: [
           {
             speaker: 'farhad',
             name: 'سردار فرهاد',
             role: 'فرمانده سپاه جاویدان',
-            text: 'اینجا در سایه ستون‌ها خم شو (S) تا فانوس نگهبانان تو را نبیند. می‌توانی سنگریزه بیندازی (U) و حواسشان را پرت کنی، یا با یک ضربه خاموش از پشت متوقفشان کنی.',
+            text: 'انبار نفت را آتش زدند! نایست کنجی — از روی شعله‌ها بپر، روی سکوها گریز بزن و خودت را به طاق فیروزه برسان!',
             emotion: 'urgent',
           },
         ],
@@ -583,6 +630,22 @@ export const CHAPTERS: ChapterDefinition[] = [
           { id: 'c3z1_hb1', x: 1180, height: 270, splashRadius: 160 },
         ],
         interactives: [
+          {
+            id: 'c3z1_khosrow',
+            x: 280,
+            kind: 'ally',
+            label: 'سخن با حکیم خسرو',
+            allySpeaker: 'khosrow',
+            dialogue: [
+              {
+                speaker: 'khosrow',
+                name: 'حکیم خسرو',
+                role: 'ستاره‌شناس و دانشمند دربار',
+                text: 'دو نشان نیلوفر روی سکوهای بالای باغ قرار دارند؛ اگر هر دو را روشن کنی، دروازه کاشی بی‌درنگ باز می‌شود.',
+                emotion: 'calm',
+              },
+            ],
+          },
           {
             id: 'c3z1_bell',
             x: 720,
@@ -719,6 +782,10 @@ export const CHAPTERS: ChapterDefinition[] = [
         musicMode: 'chahargah',
         width: 2450,
         spawnX: 160,
+        companion: { speaker: 'farhad', offsetX: -115, canAssistCombat: true },
+        hazards: [
+          { id: 'c4z1_fp1', x: 1120, width: 96 },
+        ],
         introDialogue: [
           {
             speaker: 'bahram',

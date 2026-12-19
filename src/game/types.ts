@@ -23,6 +23,10 @@ export type SpeakerId =
   | 'sovereign'
   | 'narrator';
 
+export type AllySpeakerId = 'mehrafarin' | 'farhad' | 'khosrow' | 'bahram';
+
+export type PlatformMode = 'auto' | 'mobile' | 'desktop';
+
 export interface DialogueChoice {
   id: string;
   label: string;
@@ -106,6 +110,26 @@ export interface PuzzleDefinition {
   targetState: number[];
 }
 
+export interface FireHazardDef {
+  id: string;
+  x: number;
+  width: number;
+}
+
+export interface CutsceneTriggerDef {
+  id: string;
+  triggerX: number;
+  panToX: number;
+  speaker: SpeakerId;
+  lines: DialogueLine[];
+}
+
+export interface CompanionDef {
+  speaker: AllySpeakerId;
+  offsetX: number;
+  canAssistCombat?: boolean;
+}
+
 export interface ZoneDefinition {
   id: string;
   chapterIndex: number;
@@ -118,6 +142,12 @@ export interface ZoneDefinition {
   width: number;
   spawnX: number;
   isStealthZone?: boolean;
+  chaseWallSpeed?: number; // px/s advancing fire wall during escape sequence
+  questKind?: 'none' | 'collect_scrolls' | 'escape' | 'escort';
+  questTarget?: number;
+  companion?: CompanionDef;
+  hazards?: FireHazardDef[];
+  cutscenes?: CutsceneTriggerDef[];
   introDialogue?: DialogueLine[];
   outroDialogue?: DialogueLine[];
   enemies: EnemySpawn[];
@@ -203,6 +233,12 @@ export interface HudSnapshot {
   language: Language;
   sealsLit: number;
   sealsTotal: number;
+  questProgress: number;
+  questTarget: number;
+  questKind: 'none' | 'collect_scrolls' | 'escape' | 'escort';
+  isCutscene: boolean;
+  isBurning: boolean;
+  chaseDanger: number; // 0..1 proximity to advancing fire wall
   nearPrompt: { id: string; label: string; kind: InteractiveObject['kind'] | 'takedown' | 'dropBrazier' } | null;
   bannerMessage: string | null;
   elapsedSec: number;

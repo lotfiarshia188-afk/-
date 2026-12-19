@@ -1,7 +1,7 @@
 import { Globe, Volume2, VolumeX, Smartphone, X } from 'lucide-react';
-import { GAME_ASSETS } from '../game/assets';
 import { UI_STRINGS } from '../game/i18n';
 import type { Language } from '../game/types';
+import { TazhibFrame } from './TazhibFrame';
 
 export type TouchMode = 'auto' | 'always' | 'hide';
 
@@ -9,6 +9,7 @@ interface SettingsModalProps {
   language: Language;
   muted: boolean;
   touchMode: TouchMode;
+  detectedMobile: boolean;
   onChangeLanguage: (lang: Language) => void;
   onToggleMute: () => void;
   onChangeTouchMode: (mode: TouchMode) => void;
@@ -19,6 +20,7 @@ export function SettingsModal({
   language,
   muted,
   touchMode,
+  detectedMobile,
   onChangeLanguage,
   onToggleMute,
   onChangeTouchMode,
@@ -35,43 +37,35 @@ export function SettingsModal({
       aria-modal="true"
       aria-label={s.settingsTitle}
     >
-      <div className="relative w-full max-w-md overflow-hidden rounded-xl shadow-[0_28px_64px_rgba(4,8,14,0.92)]">
-        <img
-          src={GAME_ASSETS.persianMenuFrameOrnate}
-          alt=""
-          aria-hidden="true"
-          referrerPolicy="no-referrer"
-          className="pointer-events-none absolute inset-0 h-full w-full object-fill"
-        />
-
-        <div className="relative z-10 flex flex-col px-[15%] py-[16%]">
-          <div className="flex items-center justify-between border-b border-[#d8a449]/35 pb-3">
-            <h2 className="font-display text-2xl font-bold text-[#f2ca78] sm:text-3xl">
+      <TazhibFrame maxWidthClass="max-w-[440px]">
+        <div className="my-auto flex flex-col py-1">
+          <div className="flex items-center justify-between border-b border-[#d8a449]/35 pb-2.5">
+            <h2 className="font-display text-xl font-bold text-[#f2ca78] sm:text-2xl">
               {s.settingsTitle}
             </h2>
             <button
               type="button"
               onClick={onClose}
               aria-label={s.closeBtn}
-              className="btn-secondary-persian flex h-9 w-9 cursor-pointer items-center justify-center rounded-md"
+              className="btn-secondary-persian flex h-8 w-8 cursor-pointer items-center justify-center rounded-md"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
 
-          <div className="mt-5 flex flex-col gap-5">
+          <div className="mt-4 flex flex-col gap-3.5">
             {/* Language Toggle */}
             <div>
-              <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-[#e6d5b2]">
-                <Globe className="h-4 w-4 text-[#ecc06d]" />
+              <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-[#e6d5b2]">
+                <Globe className="h-3.5 w-3.5 text-[#ecc06d]" />
                 <span>{s.languageLabel}</span>
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-1.5">
                 <button
                   type="button"
                   data-lang="fa"
                   onClick={() => onChangeLanguage('fa')}
-                  className={`cursor-pointer rounded-md px-3 py-2.5 text-sm font-bold transition-colors ${
+                  className={`cursor-pointer rounded-md px-2 py-2 text-xs font-bold transition-colors ${
                     language === 'fa'
                       ? 'btn-primary-persian'
                       : 'btn-secondary-persian opacity-80'
@@ -83,7 +77,7 @@ export function SettingsModal({
                   type="button"
                   data-lang="en"
                   onClick={() => onChangeLanguage('en')}
-                  className={`cursor-pointer rounded-md px-3 py-2.5 text-sm font-bold transition-colors ${
+                  className={`cursor-pointer rounded-md px-2 py-2 text-xs font-bold transition-colors ${
                     language === 'en'
                       ? 'btn-primary-persian'
                       : 'btn-secondary-persian opacity-80'
@@ -96,18 +90,18 @@ export function SettingsModal({
 
             {/* Audio Toggle */}
             <div>
-              <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-[#e6d5b2]">
+              <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-[#e6d5b2]">
                 {muted ? (
-                  <VolumeX className="h-4 w-4 text-[#d97b68]" />
+                  <VolumeX className="h-3.5 w-3.5 text-[#d97b68]" />
                 ) : (
-                  <Volume2 className="h-4 w-4 text-[#5dd6cc]" />
+                  <Volume2 className="h-3.5 w-3.5 text-[#5dd6cc]" />
                 )}
                 <span>{s.soundLabel}</span>
               </div>
               <button
                 type="button"
                 onClick={onToggleMute}
-                className={`w-full cursor-pointer rounded-md px-4 py-2.5 text-sm font-semibold ${
+                className={`w-full cursor-pointer rounded-md px-3 py-2 text-xs font-semibold ${
                   !muted ? 'btn-primary-persian' : 'btn-secondary-persian'
                 }`}
               >
@@ -115,25 +109,25 @@ export function SettingsModal({
               </button>
             </div>
 
-            {/* Mobile Touch Controls Preference */}
+            {/* Adaptive Platform / Gesture Controls Mode */}
             <div>
-              <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-[#e6d5b2]">
-                <Smartphone className="h-4 w-4 text-[#ecc06d]" />
+              <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-[#e6d5b2]">
+                <Smartphone className="h-3.5 w-3.5 text-[#ecc06d]" />
                 <span>{s.touchLabel}</span>
               </div>
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-3 gap-1">
                 {(
                   [
                     { id: 'auto', label: s.touchAuto },
-                    { id: 'always', label: s.touchAlways },
-                    { id: 'hide', label: s.touchHide },
+                    { id: 'always', label: isEn ? 'Mobile' : 'موبایل' },
+                    { id: 'hide', label: isEn ? 'Desktop' : 'سیستم' },
                   ] as const
                 ).map((opt) => (
                   <button
                     key={opt.id}
                     type="button"
                     onClick={() => onChangeTouchMode(opt.id)}
-                    className={`cursor-pointer rounded-md px-2 py-2 text-xs font-semibold ${
+                    className={`cursor-pointer rounded-md px-1.5 py-2 text-[10px] font-semibold sm:text-[11px] ${
                       touchMode === opt.id
                         ? 'btn-primary-persian'
                         : 'btn-secondary-persian opacity-80'
@@ -143,18 +137,28 @@ export function SettingsModal({
                   </button>
                 ))}
               </div>
+              <p className="mt-1.5 text-[10px] leading-4 text-[#cbb896]/90">
+                {touchMode === 'always' || (touchMode === 'auto' && detectedMobile)
+                  ? isEn
+                    ? 'Hold sides: run · Swipe ↑ jump · ↓ crouch · ←/→ dash · Tap enemy: strike · Draw ○: stone · Hold object: interact'
+                    : 'نگه‌داشتن چپ/راست: دویدن · ↑ پرش · ↓ پنهان · ←/→ گریز · ضربه روی دشمن · دایره: سنگ · نگه‌داشتن روی شیء: تعامل'
+                  : isEn
+                  ? 'Keyboard: A/D move · Space jump · S crouch · J slash · K parry · Shift dash · U stone · E interact'
+                  : 'کیبورد: A/D حرکت · Space پرش · S پنهان · J ضربه · K دفاع · Shift گریز · U سنگ · E تعامل'}
+              </p>
             </div>
           </div>
 
           <button
             type="button"
             onClick={onClose}
-            className="btn-secondary-persian mt-6 w-full cursor-pointer rounded-md px-4 py-2.5 text-sm font-semibold"
+            className="btn-secondary-persian mt-4 w-full cursor-pointer rounded-md px-3 py-2 text-xs font-semibold"
           >
             {s.closeBtn}
           </button>
         </div>
-      </div>
+      </TazhibFrame>
     </div>
   );
 }
+

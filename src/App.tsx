@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChapterCodexModal } from './components/ChapterCodexModal';
 import { DialogueOverlay } from './components/DialogueOverlay';
 import { GameHud } from './components/GameHud';
+import { GestureOverlay } from './components/GestureOverlay';
 import { PuzzleModal } from './components/PuzzleModal';
 import { SettingsModal, type TouchMode } from './components/SettingsModal';
 import { StatusModal } from './components/StatusModal';
@@ -9,7 +10,12 @@ import { TitleScreen } from './components/TitleScreen';
 import { PersianAudioEngine } from './game/audio';
 import { GameEngine } from './game/engine';
 import { UI_STRINGS } from './game/i18n';
-import { createDefaultSave, purchaseUpgrade, sanitizeSave } from './game/rules';
+import {
+  createDefaultSave,
+  detectIsMobileDevice,
+  purchaseUpgrade,
+  sanitizeSave,
+} from './game/rules';
 import { CHAPTERS, PUZZLES } from './game/storyData';
 import type {
   DialogueChoice,
@@ -62,6 +68,12 @@ const INITIAL_HUD: HudSnapshot = {
   objective: CHAPTERS[0].zones[0].objective,
   sealsLit: 0,
   sealsTotal: 0,
+  questProgress: 0,
+  questTarget: 0,
+  questKind: 'none',
+  isCutscene: false,
+  isBurning: false,
+  chaseDanger: 0,
   hp: 6,
   maxHp: 6,
   hpGhost: 6,
@@ -111,6 +123,36 @@ export default function App() {
   const [codexOpen, setCodexOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [touchMode, setTouchMode] = useState<TouchMode>(() => loadTouchMode());
+  const [detectedMobile, setDetectedMobile] = useState<boolean>(() =>
+    typeof window !== 'undefined'
+      ? detectIsMobileDevice({
+          hasCoarsePointer: window.matchMedia?.('(pointer: coarse)').matches ?? false,
+          maxTouchPoints: navigator.maxTouchPoints ?? 0,
+          userAgent: navigator.userAgent ?? '',
+        })
+      : false
+  );
+
+  useEffect(() => {
+    const mq = window.matchMedia?.('(pointer: coarse)');
+    const sync = () => {
+      setDetectedMobile(
+        detectIsMobileDevice({
+          hasCoarsePointer: mq?.matches ?? false,
+          maxTouchPoints: navigator.maxTouchPoints ?? 0,
+          userAgent: navigator.userAgent ?? '',
+        })
+      );
+    };
+    mq?.addEventListener?.('change', sync);
+    window.addEventListener('resize', sync);
+    return () => {
+      mq?.removeEventListener?.('change', sync);
+      window.removeEventListener('resize', sync);
+    };
+  }, []);
+
+  const isMobileMode = touchMode === 'always' || (touchMode === 'auto' && detectedMobile);
   const [endStats, setEndStats] = useState({
     score: 0,
     bestScore: 0,
@@ -452,12 +494,27 @@ export default function App() {
         />
       )}
 
+      {/* Full-screen buttonless mobile gesture surface */}
+      {phase === 'playing' && isMobileMode && !hud.isCutscene && (
+        <GestureOverlay
+          active={phase === 'playing' && isMobileMode && !codexOpen && !settingsOpen}
+          onMove={(dir, active) => engineRef.current?.setTouchMove(dir, active)}
+          onJump={() => engineRef.current?.triggerJump()}
+          onDashDir={(dir) => engineRef.current?.triggerDashDir(dir)}
+          onToggleCrouch={() => engineRef.current?.toggleTouchCrouch()}
+          onPebbleDir={(dir) => engineRef.current?.triggerPebbleDir(dir)}
+          onTapAttackAtClient={(x, y) => engineRef.current?.triggerTapAttackAtClient(x, y) ?? false}
+          findInteractableAtClient={(x, y) => engineRef.current?.findInteractableAtClient(x, y) ?? null}
+          onInteractId={(id) => engineRef.current?.interactWithId(id)}
+        />
+      )}
+
       {/* Active Gameplay HUD */}
       {(phase === 'playing' || phase === 'dialogue' || phase === 'puzzle') && (
         <GameHud
           hud={hud}
           showTouchControls={phase === 'playing'}
-          touchMode={touchMode}
+          isMobileMode={isMobileMode}
           onToggleMute={handleToggleMute}
           onPause={() => {
             setEndStats({
@@ -475,13 +532,6 @@ export default function App() {
           onOpenCodex={() => setCodexOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
           onInteract={() => engineRef.current?.triggerInteract()}
-          onTouchMove={(dir, active) => engineRef.current?.setTouchMove(dir, active)}
-          onTouchCrouch={(active) => engineRef.current?.setTouchCrouch(active)}
-          onJump={() => engineRef.current?.triggerJump()}
-          onAttack={() => engineRef.current?.triggerAttack()}
-          onParry={() => engineRef.current?.triggerParry()}
-          onDash={() => engineRef.current?.triggerDash()}
-          onPebble={() => engineRef.current?.triggerPebble()}
         />
       )}
 
@@ -548,12 +598,13 @@ export default function App() {
         />
       )}
 
-      {/* Settings (Language, Audio, Touch Controls) */}
+      {/* Settings (Language, Audio, Adaptive Platform Mode) */}
       {settingsOpen && (
         <SettingsModal
           language={save.language}
           muted={hud.muted}
           touchMode={touchMode}
+          detectedMobile={detectedMobile}
           onChangeLanguage={handleChangeLanguage}
           onToggleMute={handleToggleMute}
           onChangeTouchMode={handleChangeTouchMode}

@@ -107,37 +107,43 @@ export function DialogueOverlay({
           className="pointer-events-none absolute inset-0 h-full w-full object-fill"
         />
 
-        <div className="relative z-10 flex items-center gap-3.5 px-[12.5%] pt-[46px] pb-[44px] sm:gap-5 sm:px-[13%] sm:pt-[64px] sm:pb-[58px]">
+        <div className="relative z-10 flex max-h-[46dvh] items-center gap-3 overflow-y-auto px-[16%] py-[22%] sm:gap-4 sm:px-[16.5%] sm:py-[72px] [scrollbar-width:thin]">
           <CharacterPortrait
             speaker={activeSpeaker}
-            className="h-18 w-18 sm:h-24 sm:w-24"
+            className="hidden h-20 w-20 shrink-0 sm:block sm:h-24 sm:w-24"
           />
 
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <div className="flex flex-wrap items-baseline gap-2.5">
-                <h3 className="font-display text-shadow-epic text-xl font-bold text-[#f2ca78] sm:text-2xl">
-                  {activeName}
-                </h3>
-                {activeRole && (
-                  <span className="text-xs text-[#d8c5a0]/90">{activeRole}</span>
-                )}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <CharacterPortrait
+                  speaker={activeSpeaker}
+                  className="h-10 w-10 shrink-0 sm:hidden"
+                />
+                <div className="min-w-0">
+                  <h3 className="truncate font-display text-shadow-epic text-base font-bold text-[#f2ca78] sm:text-xl">
+                    {activeName}
+                  </h3>
+                  {activeRole && (
+                    <span className="block truncate text-[10px] text-[#d8c5a0]/90 sm:text-xs">{activeRole}</span>
+                  )}
+                </div>
               </div>
               <button
                 type="button"
                 onClick={onComplete}
-                className="cursor-pointer px-2 py-1 text-xs text-[#d8c5a0]/85 underline-offset-4 hover:text-[#f8eed9] hover:underline"
+                className="shrink-0 cursor-pointer px-2 py-1 text-[11px] text-[#d8c5a0]/85 underline-offset-4 hover:text-[#f8eed9] hover:underline"
               >
                 {s.skipBtn}
               </button>
             </div>
 
-            <p className="mt-2 min-h-[3.2rem] text-sm leading-7 text-[#f7eedc] text-shadow-epic sm:text-base sm:leading-8">
+            <p className="mt-1.5 min-h-[2.6rem] text-xs leading-6 text-[#f7eedc] text-shadow-epic sm:mt-2 sm:min-h-[3.2rem] sm:text-sm sm:leading-7">
               {activeText.slice(0, revealed)}
             </p>
 
             {showingChoices && line.choices && (
-              <div className="mt-3 flex flex-col gap-2">
+              <div className="mt-2.5 flex flex-col gap-1.5">
                 {line.choices.map((ch) => (
                   <button
                     key={ch.id}
@@ -149,7 +155,7 @@ export function DialogueOverlay({
                         text: ch.responseText,
                       });
                     }}
-                    className={`btn-secondary-persian w-full cursor-pointer rounded-md px-4 py-2.5 text-sm font-medium ${
+                    className={`btn-secondary-persian w-full cursor-pointer rounded-md px-3 py-2 text-xs font-medium leading-snug sm:text-sm ${
                       isEn ? 'text-left' : 'text-right'
                     }`}
                   >
@@ -160,11 +166,11 @@ export function DialogueOverlay({
             )}
 
             {!showingChoices && (
-              <div className="mt-3 flex justify-end">
+              <div className="mt-2.5 flex justify-end">
                 <button
                   type="button"
                   onClick={handleAdvance}
-                  className="btn-primary-persian cursor-pointer rounded-md px-6 py-2 text-sm font-bold whitespace-nowrap"
+                  className="btn-primary-persian cursor-pointer rounded-md px-5 py-1.5 text-xs font-bold whitespace-nowrap sm:px-6 sm:py-2 sm:text-sm"
                 >
                   {!isFullyRevealed
                     ? s.revealBtn

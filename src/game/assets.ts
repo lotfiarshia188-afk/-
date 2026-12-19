@@ -8,6 +8,8 @@ export const GAME_ASSETS = {
   portraitPersianSheet: '/src/assets/images/portrait_persian_sheet_1797704171426.jpg',
   kenjiSpriteSheet: '/src/assets/images/kenji_sprite_sheet_1797704169770.jpg',
   kenjiActionSheet2: '/src/assets/images/kenji_action_sheet_2_1797705227874.jpg',
+  kenjiStealthAnimSheet: '/src/assets/images/kenji_stealth_anim_sheet_1797710773402.jpg',
+  persianAlliesSheet: '/src/assets/images/persian_allies_sheet_1797710773227.jpg',
   enemySpriteSheet: '/src/assets/images/enemy_sprite_sheet_1797704171710.jpg',
   enemyScoutAnimSheet: '/src/assets/images/enemy_scout_anim_sheet_1797705228600.jpg',
   enemyWardenArcherAnim: '/src/assets/images/enemy_warden_archer_anim_1797705228586.jpg',

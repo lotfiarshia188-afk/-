@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Check, RotateCw, X } from 'lucide-react';
-import { GAME_ASSETS } from '../game/assets';
 import { PUZZLE_EN, UI_STRINGS } from '../game/i18n';
 import { advancePuzzleState, isPuzzleSolved } from '../game/rules';
 import type { Language, PuzzleDefinition } from '../game/types';
+import { TazhibFrame } from './TazhibFrame';
 
 interface PuzzleModalProps {
   language: Language;
@@ -54,40 +54,32 @@ export function PuzzleModal({
       aria-modal="true"
       aria-label={title}
     >
-      <div className="relative w-full max-w-lg overflow-hidden rounded-xl shadow-[0_28px_64px_rgba(4,8,14,0.92)]">
-        <img
-          src={GAME_ASSETS.persianMenuFrameOrnate}
-          alt=""
-          aria-hidden="true"
-          referrerPolicy="no-referrer"
-          className="pointer-events-none absolute inset-0 h-full w-full object-fill"
-        />
-
-        <div className="relative z-10 px-[13%] py-[13%]">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <h2 className="font-display text-2xl font-bold text-[#f2ca78]">{title}</h2>
-              <p className="mt-1 text-xs text-[#cbb896] sm:text-sm">{subtitle}</p>
+      <TazhibFrame maxWidthClass="max-w-[500px]">
+        <div className="my-auto flex flex-col py-1">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <h2 className="font-display text-lg font-bold leading-snug text-[#f2ca78] sm:text-xl">{title}</h2>
+              <p className="mt-0.5 text-[11px] text-[#cbb896]">{subtitle}</p>
             </div>
             <button
               type="button"
               onClick={onClose}
               aria-label={s.closeBtn}
-              className="btn-secondary-persian flex h-9 w-9 cursor-pointer items-center justify-center rounded-md"
+              className="btn-secondary-persian flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
 
-          <p className="mt-2.5 text-xs leading-6 text-[#e4d5b9]/85 sm:text-sm">{loreHint}</p>
+          <p className="mt-2 text-[11px] leading-5 text-[#e4d5b9]/88">{loreHint}</p>
 
-          <div className="my-5 flex flex-col items-center justify-center">
+          <div className="my-3.5 flex flex-col items-center justify-center">
             {puzzle.type === 'astrolabe' && (
-              <div className="flex flex-col items-center gap-4">
-                <div className="relative flex h-56 w-56 items-center justify-center">
-                  <div className="absolute -top-3 left-1/2 h-4 w-1 -translate-x-1/2 rounded bg-[#ecc06d]" />
+              <div className="flex flex-col items-center gap-3">
+                <div className="relative flex h-44 w-44 items-center justify-center sm:h-48 sm:w-48">
+                  <div className="absolute -top-2 left-1/2 h-3.5 w-1 -translate-x-1/2 rounded bg-[#ecc06d]" />
                   {state.map((val, i) => {
-                    const size = i === 0 ? 216 : i === 1 ? 156 : 96;
+                    const size = i === 0 ? 168 : i === 1 ? 120 : 72;
                     const angle = (val % 8) * 45;
                     const aligned = val % 8 === 0;
                     return (
@@ -228,7 +220,7 @@ export function PuzzleModal({
             )}
           </div>
         </div>
-      </div>
+      </TazhibFrame>
     </div>
   );
 }

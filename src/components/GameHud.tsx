@@ -1,41 +1,27 @@
-import { BookOpen, Pause, Settings, Shield, Volume2, VolumeX } from 'lucide-react';
+import { BookOpen, Pause, Settings, Volume2, VolumeX } from 'lucide-react';
 import { UI_STRINGS } from '../game/i18n';
 import type { HudSnapshot } from '../game/types';
 
 interface GameHudProps {
   hud: HudSnapshot;
   showTouchControls?: boolean;
-  touchMode?: 'auto' | 'always' | 'hide';
+  isMobileMode?: boolean;
   onToggleMute: () => void;
   onPause: () => void;
   onOpenCodex: () => void;
   onOpenSettings: () => void;
   onInteract: () => void;
-  onTouchMove: (dir: 'left' | 'right', active: boolean) => void;
-  onTouchCrouch: (active: boolean) => void;
-  onJump: () => void;
-  onAttack: () => void;
-  onParry: () => void;
-  onDash: () => void;
-  onPebble: () => void;
 }
 
 export function GameHud({
   hud,
   showTouchControls = true,
-  touchMode = 'auto',
+  isMobileMode = false,
   onToggleMute,
   onPause,
   onOpenCodex,
   onOpenSettings,
   onInteract,
-  onTouchMove,
-  onTouchCrouch,
-  onJump,
-  onAttack,
-  onParry,
-  onDash,
-  onPebble,
 }: GameHudProps) {
   const s = UI_STRINGS[hud.language];
   const isEn = hud.language === 'en';
@@ -48,13 +34,6 @@ export function GameHud({
       : hud.stealthState === 'alert'
       ? s.stealthAlert
       : null;
-
-  const touchVisibilityClass =
-    touchMode === 'always'
-      ? 'flex'
-      : touchMode === 'hide'
-      ? 'hidden'
-      : 'flex lg:hidden';
 
   return (
     <div
@@ -225,6 +204,20 @@ export function GameHud({
             </div>
           </div>
         )}
+        {hud.questKind === 'escape' && (
+          <div className="w-64 max-w-[82vw] rounded-md border border-[#ff9242]/65 bg-[#1b0e0b]/85 px-3 py-1.5 shadow-lg">
+            <div className="flex items-center justify-between text-[11px] font-bold text-[#ffd399]">
+              <span>{isEn ? 'Escape the Flames!' : 'فرار از دیوار آتش!'}</span>
+              <span className="font-num">{Math.min(100, Math.max(0, hud.questProgress))}%</span>
+            </div>
+            <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-black/60">
+              <div
+                className="h-full bg-gradient-to-r from-[#ff6a28] to-[#ffd166] transition-all duration-100"
+                style={{ width: `${Math.min(100, Math.max(0, hud.questProgress))}%` }}
+              />
+            </div>
+          </div>
+        )}
         {hud.bannerMessage && (
           <div className="rounded-md border border-[#d8a449]/65 bg-[#0c1a2a]/92 px-4 py-1.5 text-center text-xs font-semibold text-[#f7ecd7] shadow-lg sm:text-sm">
             {hud.bannerMessage}
@@ -232,8 +225,8 @@ export function GameHud({
         )}
       </div>
 
-      {/* Bottom Area: Contextual Interact + Mobile Touch Controls */}
-      {showTouchControls && (
+      {/* Bottom Area: Contextual Interact + Desktop Control Strip (NO clunky mobile buttons!) */}
+      {showTouchControls && !hud.isCutscene && (
         <div className="flex flex-col gap-2">
           {hud.nearPrompt && (
             <div className="flex justify-center">
@@ -243,100 +236,25 @@ export function GameHud({
                 className="pointer-events-auto btn-primary-persian flex cursor-pointer items-center gap-2 rounded-md px-4 py-2 text-xs font-bold whitespace-nowrap sm:text-sm"
               >
                 <span>{hud.nearPrompt.label}</span>
-                <span className="font-num text-[11px] opacity-85">[E]</span>
+                {!isMobileMode && <span className="font-num text-[11px] opacity-85">[E]</span>}
               </button>
             </div>
           )}
 
-          {/* Touch controls */}
-          <div
-            className={`pointer-events-none items-end justify-between ${touchVisibilityClass}`}
-            dir="ltr"
-          >
-            <div className="pointer-events-auto flex items-center gap-2">
-              <button
-                type="button"
-                aria-label="Left"
-                onPointerDown={() => onTouchMove('left', true)}
-                onPointerUp={() => onTouchMove('left', false)}
-                onPointerCancel={() => onTouchMove('left', false)}
-                onPointerLeave={() => onTouchMove('left', false)}
-                className="touch-btn flex h-13 w-13 items-center justify-center rounded-full text-lg font-bold text-[#f4ead6]"
-              >
-                ◀
-              </button>
-              <button
-                type="button"
-                aria-label={s.touchCrouch}
-                onPointerDown={() => onTouchCrouch(true)}
-                onPointerUp={() => onTouchCrouch(false)}
-                onPointerCancel={() => onTouchCrouch(false)}
-                onPointerLeave={() => onTouchCrouch(false)}
-                className="touch-btn flex h-11 w-11 items-center justify-center rounded-full text-xs font-bold text-[#cbb896]"
-              >
-                {s.touchCrouch}
-              </button>
-              <button
-                type="button"
-                aria-label="Right"
-                onPointerDown={() => onTouchMove('right', true)}
-                onPointerUp={() => onTouchMove('right', false)}
-                onPointerCancel={() => onTouchMove('right', false)}
-                onPointerLeave={() => onTouchMove('right', false)}
-                className="touch-btn flex h-13 w-13 items-center justify-center rounded-full text-lg font-bold text-[#f4ead6]"
-              >
-                ▶
-              </button>
+          {isMobileMode ? (
+            <div className="flex justify-center">
+              <span className="text-shadow-epic rounded bg-black/30 px-2.5 py-0.5 text-center text-[10px] text-[#efe2c6]/82">
+                {isEn
+                  ? 'Hold sides: run · ↑ jump · ↓ sneak · ←/→ dash · Tap enemy · ○ stone · Hold object'
+                  : 'نگه‌دار: دویدن · ↑ پرش · ↓ پنهان · ←/→ گریز · ضربه روی دشمن · ○ سنگ · نگه‌داشتن روی شیء'}
+              </span>
             </div>
-
-            <div className="pointer-events-auto grid grid-cols-3 gap-1.5">
-              <button
-                type="button"
-                aria-label={s.touchPebble}
-                onPointerDown={onPebble}
-                className="touch-btn flex h-11 w-11 items-center justify-center rounded-full text-[11px] font-bold text-[#dfd0b3]"
-              >
-                {s.touchPebble}
-              </button>
-              <button
-                type="button"
-                aria-label={s.touchJump}
-                onPointerDown={onJump}
-                className="touch-btn flex h-11 w-11 items-center justify-center rounded-full text-[11px] font-bold text-[#f4ead6]"
-              >
-                {s.touchJump}
-              </button>
-              <button
-                type="button"
-                aria-label={s.touchDash}
-                onPointerDown={onDash}
-                className="touch-btn flex h-11 w-11 items-center justify-center rounded-full text-[11px] font-bold text-[#5dd6cc]"
-              >
-                {s.touchDash}
-              </button>
-              <button
-                type="button"
-                aria-label={s.parryLabel}
-                onPointerDown={onParry}
-                className="touch-btn col-span-1 flex h-12 w-12 items-center justify-center rounded-full text-[#ecc06d]"
-              >
-                <Shield className="h-5 w-5" />
-              </button>
-              <button
-                type="button"
-                aria-label={s.touchAttack}
-                onPointerDown={onAttack}
-                className="touch-btn col-span-2 flex h-12 items-center justify-center rounded-full border-[#ecc06d]/75 bg-[#9b2d22]/85 text-sm font-bold text-[#fff4e0]"
-              >
-                {s.touchAttack}
-              </button>
+          ) : (
+            <div className="hidden items-center justify-between text-shadow-epic text-[11px] text-[#e5d5b7]/78 lg:flex">
+              <span>{hud.objective}</span>
+              <span>{s.controlHintHud}</span>
             </div>
-          </div>
-
-          <div className="hidden items-center justify-between text-shadow-epic text-[11px] text-[#e5d5b7]/78 lg:flex">
-            <span>{hud.objective}</span>
-            <span>{s.controlHintHud}</span>
-          </div>
+          )}
         </div>
       )}
     </div>

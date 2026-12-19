@@ -7,6 +7,7 @@ import {
   translateZoneTitle,
 } from './i18n';
 import {
+  checkFireHazardHit,
   checkStealthDetection,
   computeAttackDamage,
   computeComboScore,
@@ -21,8 +22,11 @@ import {
   resolvePlatformLanding,
 } from './rules';
 import {
+  drawAlly,
+  drawChaseFireWall,
   drawCoverSpot,
   drawEnemy,
+  drawFirePool,
   drawHangingBrazier,
   drawInteractive,
   drawKenji,
@@ -210,6 +214,20 @@ export class GameEngine {
   private usedInteractives = new Set<string>();
   private brokenBraziers = new Set<string>();
   private bellRingTimers = new Map<string, number>();
+  private activeFirePools: { x: number; width: number; life: number; maxLife: number }[] = [];
+  private seenCutscenes = new Set<string>();
+  private cutsceneTimer = 0;
+  private cutscenePanX: number | null = null;
+  private pendingCutsceneLines: DialogueLine[] | null = null;
+  private chaseWallX = -320;
+  private burnTimer = 0;
+  private burnCooldown = 0;
+  private stealthLungeTimer = 0;
+  private companionX = 0;
+  private companionFacing: 1 | -1 = 1;
+  private companionMoving = false;
+  private companionStride = 0;
+  private companionAttackCd = 0;
   private bannerMessage: string | null = null;
   private bannerTimer = 0;
 
@@ -384,9 +402,14 @@ export class GameEngine {
     this.touch.crouch = active;
   }
 
+  toggleTouchCrouch(): void {
+    this.touch.crouch = !this.touch.crouch;
+  }
+
   triggerJump(): void {
     if (this.phase !== 'playing') return;
     this.audio.unlock();
+    this.touch.crouch = false;
     this.jumpBuffer = 0.12;
   }
 
@@ -427,6 +450,137 @@ export class GameEngine {
     this.spawnBurst(this.px, this.getGroundY() - 12, '#d8c3a0', 8, 120);
   }
 
+  triggerDashDir(dir: -1 | 1): void {
+    if (this.phase !== 'playing') return;
+    this.pFacing = dir;
+    this.triggerDash();
+  }
+
+  triggerPebbleDir(dir: -1 | 1): void {
+    if (this.phase !== 'playing') return;
+    this.pFacing = dir;
+    this.triggerPebble();
+  }
+
+  /**
+   * Tapping directly on an enemy (mobile gesture) faces & lunges/slashes toward them.
+   * Returns true if the tap targeted an enemy.
+   */
+  triggerTapAttackAtClient(clientX: number, clientY: number): boolean {
+    if (this.phase !== 'playing') return false;
+    const rect = this.canvas.getBoundingClientRect();
+    const wx = clientX - rect.left + this.camX;
+    const wy = clientY - rect.top;
+    const gy = this.getGroundY();
+
+    for (const e of this.enemies) {
+      if (e.anim === 'ko') continue;
+      const eh = e.archetype === 'boss' ? 245 : 185;
+      if (Math.abs(wx - e.x) <= 78 && wy >= gy - eh - 30 && wy <= gy + 45) {
+        this.pFacing = e.x >= this.px ? 1 : -1;
+        // Helpful subtle forward lunge step toward tapped enemy if slightly out of sword reach
+        if (Math.abs(e.x - this.px) > 68 && Math.abs(e.x - this.px) < 220) {
+          this.pvx = this.pFacing * 360;
+        }
+        this.triggerAttack();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Finds an interactable object under a touch point so holding fills a radial ring on it.
+   */
+  findInteractableAtClient(clientX: number, clientY: number): {
+    id: string;
+    label: string;
+    kind: string;
+    screenX: number;
+    screenY: number;
+  } | null {
+    if (this.phase !== 'playing') return null;
+    const rect = this.canvas.getBoundingClientRect();
+    const wx = clientX - rect.left + this.camX;
+    const wy = clientY - rect.top;
+    const gy = this.getGroundY();
+    const s = UI_STRINGS[this.saveData.language];
+    const lang = this.saveData.language;
+
+    for (const obj of this.zone.interactives) {
+      const done =
+        obj.kind !== 'ally' &&
+        obj.kind !== 'bell' &&
+        obj.kind !== 'puzzle' &&
+        this.usedInteractives.has(obj.id);
+      if (done) continue;
+      const oy = gy + (obj.yOffset ?? 0) - 86;
+      if (Math.abs(wx - obj.x) <= 84 && Math.abs(wy - oy) <= 105) {
+        return {
+          id: obj.id,
+          label:
+            obj.kind === 'bell'
+              ? s.ringBellPrompt
+              : obj.kind === 'seal'
+              ? s.lightSealPrompt
+              : lang === 'en'
+              ? s.interactPrompt
+              : obj.label,
+          kind: obj.kind,
+          screenX: obj.x - this.camX + rect.left,
+          screenY: oy + rect.top,
+        };
+      }
+    }
+
+    for (const hb of this.zone.hangingBraziers ?? []) {
+      if (this.brokenBraziers.has(hb.id)) continue;
+      const oy = gy - hb.height + 24;
+      if (Math.abs(wx - hb.x) <= 72 && Math.abs(wy - oy) <= 95) {
+        return {
+          id: 'hb_' + hb.id,
+          label: s.dropBrazierPrompt,
+          kind: 'dropBrazier',
+          screenX: hb.x - this.camX + rect.left,
+          screenY: oy + rect.top,
+        };
+      }
+    }
+
+    if (Math.abs(wx - this.zone.gateX) <= 86 && Math.abs(wy - (gy - 110)) <= 130) {
+      return {
+        id: 'gate',
+        label: lang === 'en' ? s.nextChapterBtn : this.zone.gateLabel,
+        kind: 'gate',
+        screenX: this.zone.gateX - this.camX + rect.left,
+        screenY: gy - 110 + rect.top,
+      };
+    }
+
+    return null;
+  }
+
+  interactWithId(id: string): void {
+    if (this.phase !== 'playing') return;
+    this.audio.unlock();
+    if (id === 'gate') {
+      if (Math.abs(this.px - this.zone.gateX) < 160) this.tryAdvanceGate();
+      return;
+    }
+    if (id.startsWith('hb_')) {
+      const realId = id.slice(3);
+      const hb = (this.zone.hangingBraziers ?? []).find((b) => b.id === realId);
+      if (hb) this.dropHangingBrazier(hb.id, hb.x, hb.height, hb.splashRadius);
+      return;
+    }
+    const obj = this.zone.interactives.find((i) => i.id === id);
+    if (!obj) {
+      this.triggerInteract();
+      return;
+    }
+    this.executeInteractive(obj);
+  }
+
   triggerPebble(): void {
     if (this.phase !== 'playing' || this.pebbles <= 0) return;
     this.audio.unlock();
@@ -442,7 +596,40 @@ export class GameEngine {
       life: 1.5,
     });
     this.audio.playPebble();
-    this.showBanner('سنگریزه پرتاب شد');
+    this.showBanner(this.saveData.language === 'en' ? 'Stone thrown' : 'سنگریزه پرتاب شد');
+  }
+
+  private executeInteractive(nearObj: InteractiveObject): void {
+    if (nearObj.kind === 'codex' && nearObj.codexId) {
+      this.usedInteractives.add(nearObj.id);
+      this.callbacks.onUnlockCodex(nearObj.codexId);
+      this.callbacks.onEarnHonor(15);
+      this.score += 150;
+      this.audio.playChime(true);
+      this.spawnBurst(nearObj.x, this.getGroundY() + (nearObj.yOffset ?? 0) - 48, '#ecc06d', 18, 160);
+      this.showBanner(this.saveData.language === 'en' ? 'Tablet recorded in journal' : 'کتیبه در سفرنامه ثبت شد');
+      this.emitHud(true);
+    } else if (nearObj.kind === 'shrine') {
+      this.usedInteractives.add(nearObj.id);
+      this.hp = this.maxHp;
+      this.hpGhost = this.maxHp;
+      this.pebbles = this.maxPebbles;
+      this.stamina = 100;
+      this.audio.playChime(true);
+      this.spawnBurst(nearObj.x, this.getGroundY() + (nearObj.yOffset ?? 0) - 56, '#4cb4ac', 22, 150);
+      this.showBanner(this.saveData.language === 'en' ? 'Vitality restored' : 'جان و آرامش بازیابی شد');
+      this.emitHud(true);
+    } else if (nearObj.kind === 'bell') {
+      this.ringBell(nearObj.id, nearObj.x);
+    } else if (nearObj.kind === 'seal') {
+      this.lightSeal(nearObj);
+    } else if (nearObj.kind === 'puzzle' && nearObj.puzzleId) {
+      this.clearInputs();
+      this.callbacks.onOpenPuzzle(nearObj.puzzleId);
+    } else if (nearObj.kind === 'ally' && nearObj.dialogue) {
+      this.clearInputs();
+      this.callbacks.onStartDialogue(nearObj.dialogue);
+    }
   }
 
   triggerInteract(): void {
@@ -460,36 +647,7 @@ export class GameEngine {
     const nearObj = this.findNearInteractive();
     const s = UI_STRINGS[this.saveData.language];
     if (nearObj) {
-      if (nearObj.kind === 'codex' && nearObj.codexId) {
-        this.usedInteractives.add(nearObj.id);
-        this.callbacks.onUnlockCodex(nearObj.codexId);
-        this.callbacks.onEarnHonor(15);
-        this.score += 150;
-        this.audio.playChime(true);
-        this.spawnBurst(nearObj.x, this.getGroundY() + (nearObj.yOffset ?? 0) - 48, '#ecc06d', 18, 160);
-        this.showBanner(this.saveData.language === 'en' ? 'Tablet recorded in journal' : 'کتیبه در سفرنامه ثبت شد');
-        this.emitHud(true);
-      } else if (nearObj.kind === 'shrine') {
-        this.usedInteractives.add(nearObj.id);
-        this.hp = this.maxHp;
-        this.hpGhost = this.maxHp;
-        this.pebbles = this.maxPebbles;
-        this.stamina = 100;
-        this.audio.playChime(true);
-        this.spawnBurst(nearObj.x, this.getGroundY() + (nearObj.yOffset ?? 0) - 56, '#4cb4ac', 22, 150);
-        this.showBanner(this.saveData.language === 'en' ? 'Vitality restored' : 'جان و آرامش بازیابی شد');
-        this.emitHud(true);
-      } else if (nearObj.kind === 'bell') {
-        this.ringBell(nearObj.id, nearObj.x);
-      } else if (nearObj.kind === 'seal') {
-        this.lightSeal(nearObj);
-      } else if (nearObj.kind === 'puzzle' && nearObj.puzzleId) {
-        this.clearInputs();
-        this.callbacks.onOpenPuzzle(nearObj.puzzleId);
-      } else if (nearObj.kind === 'ally' && nearObj.dialogue) {
-        this.clearInputs();
-        this.callbacks.onStartDialogue(nearObj.dialogue);
-      }
+      this.executeInteractive(nearObj);
       return;
     }
 
@@ -547,6 +705,8 @@ export class GameEngine {
     this.spawnBurst(x, gy - height * 0.4, '#ff9838', 24, 240);
     this.spawnBurst(x, gy - 18, '#ff5c28', 36, 310);
     this.spawnBurst(x, gy - 18, '#ffe082', 20, 210);
+    // Leaves a blazing burning oil pool on the ground for 7s that burns enemies & player!
+    this.activeFirePools.push({ x, width: Math.max(96, radius * 0.72), life: 7, maxLife: 7 });
     for (const e of this.enemies) {
       if (e.anim === 'ko') continue;
       if (isInsideBrazierBlast(x, radius, e.x)) {
@@ -702,6 +862,20 @@ export class GameEngine {
     this.usedInteractives.clear();
     this.brokenBraziers.clear();
     this.bellRingTimers.clear();
+    this.activeFirePools = [];
+    this.seenCutscenes.clear();
+    this.cutsceneTimer = 0;
+    this.cutscenePanX = null;
+    this.pendingCutsceneLines = null;
+    this.chaseWallX = -260;
+    this.burnTimer = 0;
+    this.burnCooldown = 0;
+    this.stealthLungeTimer = 0;
+    this.companionX = Math.max(60, this.zone.spawnX + (this.zone.companion?.offsetX ?? -110));
+    this.companionFacing = 1;
+    this.companionMoving = false;
+    this.companionStride = 0;
+    this.companionAttackCd = 0.8;
     this.clearInputs();
 
     // Reset pools
@@ -848,16 +1022,45 @@ export class GameEngine {
       return;
     }
 
+    // Cutscene cinematic pan phase
+    if (this.cutsceneTimer > 0 && this.cutscenePanX !== null) {
+      this.cutsceneTimer -= dt;
+      const panTarget = Math.max(0, Math.min(Math.max(0, this.zone.width - this.width), this.cutscenePanX - this.width * 0.45));
+      this.camX += (panTarget - this.camX) * Math.min(1, dt * 4.5);
+      if (this.cutsceneTimer <= 0) {
+        const lines = this.pendingCutsceneLines;
+        this.pendingCutsceneLines = null;
+        this.cutscenePanX = null;
+        if (lines && lines.length > 0) {
+          this.clearInputs();
+          this.callbacks.onStartDialogue(lines);
+        }
+        this.emitHud(true);
+      }
+      return;
+    }
+
     this.updatePlayer(dt);
     this.updateEnemies(dt);
+    this.updateCompanion(dt);
+    this.updateFireHazards(dt);
+    this.updateChaseWall(dt);
+    this.updateCutsceneTriggers();
     this.updateProjectiles(dt);
     this.updateScarf(dt, this.getGroundY());
 
-    // Tick echoing bell timers
+    // Tick echoing bell & active burning oil pool timers
     for (const [id, val] of this.bellRingTimers.entries()) {
       if (val - dt <= 0) this.bellRingTimers.delete(id);
       else this.bellRingTimers.set(id, val - dt);
     }
+    for (const pool of this.activeFirePools) {
+      pool.life -= dt;
+    }
+    this.activeFirePools = this.activeFirePools.filter((p) => p.life > 0);
+    if (this.burnTimer > 0) this.burnTimer -= dt;
+    if (this.burnCooldown > 0) this.burnCooldown -= dt;
+    if (this.stealthLungeTimer > 0) this.stealthLungeTimer -= dt;
 
     // Afterimage ghost trail for dramatic dash & 8-frame katana strikes
     for (const a of this.afterimages) {
@@ -1009,6 +1212,9 @@ export class GameEngine {
         this.pAnim = this.pvy < 0 ? 'jump' : 'fall';
       } else if (crouching) {
         this.pAnim = 'crouch';
+        if (Math.abs(this.pvx) > 12) {
+          this.pStridePhase += Math.abs(this.pvx) * dt * 0.055;
+        }
       } else if (Math.abs(this.pvx) > 15) {
         this.pAnim = 'run';
         this.pStridePhase += Math.abs(this.pvx) * dt * 0.042;
@@ -1186,6 +1392,7 @@ export class GameEngine {
     this.stealthCount += 1;
     this.pFacing = enemy.x >= this.px ? 1 : -1;
     this.pAnim = 'attack3';
+    this.stealthLungeTimer = 0.28;
     this.pAnimTime = 0.06;
     this.attackTimer = 0.2;
     this.hitstop = 0.075;
@@ -1193,7 +1400,7 @@ export class GameEngine {
     this.audio.playHit(true, false);
     this.spawnBurst(enemy.x, this.getGroundY() - 56, '#4cb4ac', 20, 220);
     this.killEnemy(enemy, true);
-    this.showBanner('ضربه خاموش');
+    this.showBanner(this.saveData.language === 'en' ? 'Silent takedown' : 'ضربه خاموش');
   }
 
   private killEnemy(enemy: EnemyRuntime, stealth: boolean): void {
@@ -1444,6 +1651,108 @@ export class GameEngine {
     this.emitHud(true);
   }
 
+  private updateFireHazards(dt: number): void {
+    const fires: { x: number; radius: number }[] = [];
+    for (const h of this.zone.hazards ?? []) {
+      fires.push({ x: h.x, radius: h.width * 0.42 });
+    }
+    for (const pool of this.activeFirePools) {
+      fires.push({ x: pool.x, radius: pool.width * 0.44 });
+    }
+    // Grounded flaming braziers also burn if Kenji walks directly into them!
+    for (const prop of this.zone.props) {
+      if (prop.kind === 'brazier') {
+        fires.push({ x: prop.x, radius: 24 });
+      }
+    }
+    if (fires.length === 0) return;
+
+    // Player fire burn check
+    if (
+      this.burnCooldown <= 0 &&
+      checkFireHazardHit({ targetX: this.px, targetYOffset: this.pyOffset, fires })
+    ) {
+      this.burnTimer = 0.9;
+      this.burnCooldown = 1.05;
+      const closest = fires.reduce((a, b) => (Math.abs(a.x - this.px) < Math.abs(b.x - this.px) ? a : b));
+      this.applyDamageToPlayer(1, closest.x);
+      this.spawnBurst(this.px, this.getGroundY() + this.pyOffset - 40, '#ff8e32', 14, 180);
+      this.showBanner(this.saveData.language === 'en' ? 'Burned by flames!' : 'در شعله آتش سوختید!');
+    }
+
+    // Active dropped oil pools also burn enemies standing inside them
+    for (const e of this.enemies) {
+      if (e.anim === 'ko') continue;
+      for (const pool of this.activeFirePools) {
+        if (Math.abs(e.x - pool.x) <= pool.width * 0.48) {
+          e.hp -= 18 * dt;
+          if (e.hp <= 0) this.killEnemy(e, false);
+        }
+      }
+    }
+  }
+
+  private updateCompanion(dt: number): void {
+    const comp = this.zone.companion;
+    if (!comp) return;
+    const targetX = Math.max(60, Math.min(this.zone.width - 140, this.px + comp.offsetX * this.pFacing));
+    const dx = targetX - this.companionX;
+    if (Math.abs(dx) > 22) {
+      const step = Math.sign(dx) * Math.min(Math.abs(dx), 235 * dt);
+      this.companionX += step;
+      this.companionFacing = dx >= 0 ? 1 : -1;
+      this.companionMoving = true;
+      this.companionStride += Math.abs(step) * 0.045;
+    } else {
+      this.companionMoving = false;
+      this.companionFacing = this.pFacing;
+    }
+
+    if (this.companionAttackCd > 0) this.companionAttackCd -= dt;
+    if (comp.canAssistCombat && this.companionAttackCd <= 0) {
+      const closeEnemy = this.enemies.find(
+        (e) => e.anim !== 'ko' && e.archetype !== 'boss' && Math.abs(e.x - this.companionX) < 95
+      );
+      if (closeEnemy) {
+        this.companionFacing = closeEnemy.x >= this.companionX ? 1 : -1;
+        this.companionAttackCd = 2.6;
+        closeEnemy.hp -= 14;
+        closeEnemy.hitFlash = 0.2;
+        closeEnemy.anim = 'stagger';
+        closeEnemy.stateTimer = 0.45;
+        this.spawnBurst(closeEnemy.x, this.getGroundY() - 78, '#ecc06d', 12, 160);
+        if (closeEnemy.hp <= 0) this.killEnemy(closeEnemy, false);
+      }
+    }
+  }
+
+  private updateChaseWall(dt: number): void {
+    const speed = this.zone.chaseWallSpeed;
+    if (!speed) return;
+    this.chaseWallX += speed * dt;
+    if (this.px < this.chaseWallX + 24) {
+      this.burnTimer = 1.0;
+      this.applyDamageToPlayer(1, this.chaseWallX - 60);
+      this.pvx = 390; // shove Kenji forward so he has a thrilling chance to keep fleeing!
+      this.showBanner(this.saveData.language === 'en' ? 'Run! The fire catches up!' : 'بگریز! دیوار آتش نزدیک می‌شود!');
+    }
+  }
+
+  private updateCutsceneTriggers(): void {
+    for (const cs of this.zone.cutscenes ?? []) {
+      if (this.seenCutscenes.has(cs.id)) continue;
+      if (this.px >= cs.triggerX) {
+        this.seenCutscenes.add(cs.id);
+        this.cutsceneTimer = 0.95;
+        this.cutscenePanX = cs.panToX;
+        this.pendingCutsceneLines = cs.lines;
+        this.clearInputs();
+        this.emitHud(true);
+        return;
+      }
+    }
+  }
+
   private spawnProjectile(p: Omit<Projectile, 'active'>): void {
     const slot = this.projectiles.find((pr) => !pr.active);
     if (!slot) return;
@@ -1683,6 +1992,14 @@ export class GameEngine {
       language: lang,
       sealsLit,
       sealsTotal: seals.length,
+      questProgress: this.zone.questKind === 'escape' ? Math.round((this.px / Math.max(1, this.zone.gateX)) * 100) : sealsLit,
+      questTarget: this.zone.questKind === 'escape' ? 100 : seals.length,
+      questKind: this.zone.questKind ?? 'none',
+      isCutscene: this.cutsceneTimer > 0,
+      isBurning: this.burnTimer > 0,
+      chaseDanger: this.zone.chaseWallSpeed
+        ? Math.max(0, Math.min(1, 1 - (this.px - this.chaseWallX) / 480))
+        : 0,
       nearPrompt,
       bannerMessage: this.bannerMessage,
       elapsedSec: Math.round(this.elapsedSec),
@@ -1821,22 +2138,46 @@ export class GameEngine {
       (this.enemies.every((e) => e.anim === 'ko') || Boolean(this.zone.isStealthZone));
     drawZoneGate(ctx, this.zone.gateX, gy, this.worldTime, gateOpen, this.spriteBank);
 
-    // Interactives
+    // Ground fire hazards & active burning oil pools
+    for (const haz of this.zone.hazards ?? []) {
+      drawFirePool(ctx, haz.x, gy, haz.width, this.worldTime, 1);
+    }
+    for (const pool of this.activeFirePools) {
+      drawFirePool(ctx, pool.x, gy, pool.width, this.worldTime, Math.min(1, pool.life / 1.5));
+    }
+
+    // Interactives (full-body Persian allies face Kenji automatically!)
     const nearObj = this.findNearInteractive();
     for (const obj of this.zone.interactives) {
       const done =
         this.usedInteractives.has(obj.id) ||
         (obj.kind === 'puzzle' && Boolean(obj.puzzleId && this.saveData.solvedPuzzles.includes(obj.puzzleId)));
-      drawInteractive(
-        ctx,
-        obj,
-        gy,
-        this.worldTime,
-        done,
-        nearObj?.id === obj.id,
-        this.bellRingTimers.get(obj.id) ?? 0,
-        this.spriteBank
-      );
+      if (obj.kind === 'ally' && obj.allySpeaker) {
+        drawAlly(ctx, obj.x, gy + (obj.yOffset ?? 0), obj.allySpeaker, this.worldTime, this.spriteBank, {
+          facing: this.px >= obj.x ? 1 : -1,
+          highlight: nearObj?.id === obj.id,
+        });
+      } else {
+        drawInteractive(
+          ctx,
+          obj,
+          gy,
+          this.worldTime,
+          done,
+          nearObj?.id === obj.id,
+          this.bellRingTimers.get(obj.id) ?? 0,
+          this.spriteBank
+        );
+      }
+    }
+
+    // Companion ally marching beside Kenji (e.g., Commander Farhad!)
+    if (this.zone.companion) {
+      drawAlly(ctx, this.companionX, gy, this.zone.companion.speaker, this.worldTime, this.spriteBank, {
+        facing: this.companionFacing,
+        isMoving: this.companionMoving,
+        stridePhase: this.companionStride,
+      });
     }
 
     // Enemies
@@ -1878,10 +2219,18 @@ export class GameEngine {
         hitFlash: this.pHitFlash,
         parryActive: this.parryTimer > 0,
         hidden: this.isPlayerHidden(),
+        isMoving: Math.abs(this.pvx) > 12,
+        isBurning: this.burnTimer > 0,
+        isStealthLunge: this.stealthLungeTimer > 0,
         scarfNodes: this.scarfNodes,
         bank: this.spriteBank,
         afterimages: this.afterimages,
       });
+    }
+
+    // Advancing fire wall during escape sequence
+    if (this.zone.chaseWallSpeed) {
+      drawChaseFireWall(ctx, this.chaseWallX, gy, h, this.worldTime);
     }
 
     // Foreground stealth cover spots (overlap player softly!)
@@ -1955,6 +2304,14 @@ export class GameEngine {
       vig.addColorStop(1, `rgba(148, 28, 22, ${0.28 + Math.sin(this.worldTime * 5) * 0.1})`);
       ctx.fillStyle = vig;
       ctx.fillRect(0, 0, w, h);
+    }
+
+    // Cinematic cutscene letterbox bars
+    if (this.cutsceneTimer > 0) {
+      const barH = Math.round(h * 0.11);
+      ctx.fillStyle = 'rgba(6, 10, 18, 0.92)';
+      ctx.fillRect(0, 0, w, barH);
+      ctx.fillRect(0, h - barH, w, barH);
     }
 
     ctx.restore();

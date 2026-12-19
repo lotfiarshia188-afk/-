@@ -323,3 +323,97 @@ export function resolvePlatformLanding(params: {
 export function isInsideBrazierBlast(brazierX: number, splashRadius: number, targetX: number): boolean {
   return Math.abs(targetX - brazierX) <= splashRadius;
 }
+
+export function detectIsMobileDevice(params: {
+  hasCoarsePointer: boolean;
+  maxTouchPoints: number;
+  userAgent: string;
+}): boolean {
+  const { hasCoarsePointer, maxTouchPoints, userAgent } = params;
+  if (/Android|iPhone|iPad|iPod|Mobile|Tablet/i.test(userAgent)) return true;
+  if (hasCoarsePointer && maxTouchPoints > 0) return true;
+  return false;
+}
+
+export type SwipeGesture = 'jump' | 'crouch' | 'dash-left' | 'dash-right' | null;
+
+export function classifySwipeGesture(dx: number, dy: number, durationMs: number): SwipeGesture {
+  if (durationMs > 520) return null;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 46) return null;
+  if (Math.abs(dy) >= Math.abs(dx) * 1.15) {
+    return dy < 0 ? 'jump' : 'crouch';
+  }
+  if (Math.abs(dx) >= Math.abs(dy) * 1.15) {
+    return dx < 0 ? 'dash-left' : 'dash-right';
+  }
+  return null;
+}
+
+/**
+ * Detects a drawn circle stroke and returns which side of the screen it occurred on
+ * so drawing a circle on the right throws a pebble right, left throws left.
+ */
+export function detectCircleGesture(
+  points: { x: number; y: number }[],
+  screenWidth: number
+): 'left' | 'right' | null {
+  if (points.length < 10) return null;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const p of points) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+  const w = maxX - minX;
+  const h = maxY - minY;
+  const avgDiam = (w + h) * 0.5;
+  if (avgDiam < 42 || avgDiam > 360) return null;
+  const aspect = w / Math.max(1, h);
+  if (aspect < 0.48 || aspect > 2.1) return null;
+
+  const cx = (minX + maxX) * 0.5;
+  const cy = (minY + maxY) * 0.5;
+  let totalAngle = 0;
+  let totalPath = 0;
+  for (let i = 1; i < points.length; i++) {
+    const p0 = points[i - 1];
+    const p1 = points[i];
+    totalPath += Math.hypot(p1.x - p0.x, p1.y - p0.y);
+    const a0 = Math.atan2(p0.y - cy, p0.x - cx);
+    const a1 = Math.atan2(p1.y - cy, p1.x - cx);
+    let da = a1 - a0;
+    while (da > Math.PI) da -= Math.PI * 2;
+    while (da < -Math.PI) da += Math.PI * 2;
+    totalAngle += da;
+  }
+
+  // Require >= ~230° continuous circular sweep and reasonable perimeter path
+  if (Math.abs(totalAngle) < Math.PI * 1.28) return null;
+  if (totalPath < avgDiam * 2.1) return null;
+  return cx >= screenWidth * 0.5 ? 'right' : 'left';
+}
+
+export function checkFireHazardHit(params: {
+  targetX: number;
+  targetYOffset: number;
+  fires: { x: number; radius: number }[];
+}): boolean {
+  const { targetX, targetYOffset, fires } = params;
+  // Jumping well above the flames avoids burning
+  if (targetYOffset < -46) return false;
+  for (const f of fires) {
+    if (Math.abs(targetX - f.x) <= f.radius) return true;
+  }
+  return false;
+}
+
+export function computeHoldProgress(elapsedMs: number, requiredMs: number): number {
+  if (requiredMs <= 0) return 1;
+  return Math.max(0, Math.min(1, elapsedMs / requiredMs));
+}
+
