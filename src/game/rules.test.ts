@@ -1,0 +1,148 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  advancePuzzleState,
+  checkStealthDetection,
+  computeAttackDamage,
+  computeComboScore,
+  computeMaxHp,
+  createDefaultSave,
+  getEnemyStats,
+  isInsideBrazierBlast,
+  isPerfectParry,
+  isPuzzleSolved,
+  purchaseUpgrade,
+  resolveEnemyHit,
+  resolvePlatformLanding,
+  sanitizeSave,
+} from './rules';
+
+test('default save and sanitization clamp invalid values safely', () => {
+  const clean = sanitizeSave({
+    highestChapter: 99,
+    honor: -50,
+    upgrades: { blade: 10, vitality: -2, parry: 2, agility: 1 },
+    unlockedCodex: ['persepolis', 'persepolis', 42],
+  });
+  assert.equal(clean.highestChapter, 4);
+  assert.equal(clean.honor, 0);
+  assert.equal(clean.upgrades.blade, 3);
+  assert.equal(clean.upgrades.vitality, 0);
+  assert.equal(clean.upgrades.parry, 2);
+  assert.deepEqual(clean.unlockedCodex, ['persepolis']);
+});
+
+test('upgrades deduct honor and raise player stats', () => {
+  const s0 = { ...createDefaultSave(), honor: 50 };
+  const r1 = purchaseUpgrade(s0, 'vitality');
+  assert.equal(r1.ok, true);
+  assert.equal(r1.save.honor, 15);
+  assert.equal(computeMaxHp(r1.save.upgrades), 8);
+
+  const r2 = purchaseUpgrade(r1.save, 'blade');
+  assert.equal(r2.ok, false);
+  assert.equal(r2.save.upgrades.blade, 0);
+});
+
+test('combat damage scales with combo, blade upgrade, counter, and stealth', () => {
+  const up = { blade: 2, vitality: 0, parry: 0, agility: 0 };
+  assert.equal(computeAttackDamage(1, up, false, false), 36);
+  assert.equal(computeAttackDamage(3, up, false, false), 56);
+  assert.equal(computeAttackDamage(1, up, true, false), 56);
+  assert.equal(computeAttackDamage(1, up, false, true), 999);
+});
+
+test('shielded warden blocks frontal hits unless flanked or staggered', () => {
+  const front = resolveEnemyHit({
+    rawDamage: 30,
+    enemyHasShield: true,
+    enemyStaggered: false,
+    attackerX: 100,
+    enemyX: 200,
+    enemyFacing: -1,
+  });
+  assert.equal(front.blocked, true);
+  assert.ok(front.finalDamage < 10);
+
+  const flank = resolveEnemyHit({
+    rawDamage: 30,
+    enemyHasShield: true,
+    enemyStaggered: false,
+    attackerX: 260,
+    enemyX: 200,
+    enemyFacing: -1,
+  });
+  assert.equal(flank.blocked, false);
+  assert.equal(flank.finalDamage, 30);
+});
+
+test('stealth detection honors cover and crouch distance', () => {
+  const hidden = checkStealthDetection({
+    enemyX: 300,
+    enemyFacing: -1,
+    sightRange: 260,
+    playerX: 150,
+    playerHidden: true,
+    playerCrouching: true,
+  });
+  assert.equal(hidden.seesPlayer, false);
+  assert.ok(hidden.detectionRate < 0);
+
+  const spotted = checkStealthDetection({
+    enemyX: 300,
+    enemyFacing: -1,
+    sightRange: 260,
+    playerX: 190,
+    playerHidden: false,
+    playerCrouching: false,
+  });
+  assert.equal(spotted.seesPlayer, true);
+  assert.ok(spotted.detectionRate > 0);
+});
+
+test('parry, combo score, and puzzle transitions behave deterministically', () => {
+  assert.equal(isPerfectParry(0.12, true), true);
+  assert.equal(isPerfectParry(0, true), false);
+  assert.ok(computeComboScore(100, 5) > computeComboScore(100, 1));
+
+  assert.equal(getEnemyStats('boss', 4).hp, 360);
+
+  let relief = [3, 3, 0, 0];
+  relief = advancePuzzleState('relief', relief, 0);
+  relief = advancePuzzleState('relief', relief, 1);
+  assert.equal(isPuzzleSolved('relief', relief, [0, 0, 0, 0]), true);
+
+  const astro = advancePuzzleState('astrolabe', [7, 0, 7], 0);
+  assert.equal(isPuzzleSolved('astrolabe', astro, [0, 0, 0]), true);
+});
+
+test('language preference, one-way platform landing, and brazier blast radius resolve cleanly', () => {
+  assert.equal(sanitizeSave({ language: 'en' }).language, 'en');
+  assert.equal(sanitizeSave({ language: 'invalid' }).language, 'fa');
+
+  const plats = [{ x: 420, width: 200, elevation: 130 }];
+  assert.equal(
+    resolvePlatformLanding({
+      playerX: 420,
+      prevYOffset: -145,
+      nextYOffset: -122,
+      vy: 260,
+      droppingDown: false,
+      platforms: plats,
+    }),
+    -130
+  );
+  assert.equal(
+    resolvePlatformLanding({
+      playerX: 420,
+      prevYOffset: -145,
+      nextYOffset: -122,
+      vy: 260,
+      droppingDown: true,
+      platforms: plats,
+    }),
+    null
+  );
+  assert.equal(isInsideBrazierBlast(500, 120, 610), true);
+  assert.equal(isInsideBrazierBlast(500, 120, 660), false);
+});

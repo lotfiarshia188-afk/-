@@ -1,0 +1,897 @@
+import type { SlicedSprite, SpriteBank } from './spriteSheet';
+import type {
+  CoverSpot,
+  EnemyArchetype,
+  HangingBrazierDef,
+  InteractiveObject,
+  Language,
+  PlatformDef,
+  PropItem,
+  SpeakerId,
+} from './types';
+
+export type ActorAnimState =
+  | 'idle'
+  | 'run'
+  | 'jump'
+  | 'fall'
+  | 'crouch'
+  | 'attack1'
+  | 'attack2'
+  | 'attack3'
+  | 'parry'
+  | 'dash'
+  | 'hurt'
+  | 'ko';
+
+export interface Afterimage {
+  x: number;
+  yOffset: number;
+  facing: 1 | -1;
+  pose: 'runA' | 'runB' | 'slash1' | 'slash2' | 'slashJump' | 'parry' | 'idle';
+  alpha: number;
+  tint: string;
+}
+
+export interface PlayerDrawParams {
+  x: number;
+  groundY: number;
+  yOffset: number;
+  facing: 1 | -1;
+  anim: ActorAnimState;
+  animTime: number;
+  stridePhase: number;
+  scaleX: number;
+  scaleY: number;
+  hitFlash: number;
+  parryActive: boolean;
+  hidden: boolean;
+  scarfNodes: { x: number; y: number }[];
+  bank: SpriteBank;
+  afterimages: Afterimage[];
+}
+
+export interface EnemyDrawParams {
+  x: number;
+  groundY: number;
+  yOffset?: number;
+  archetype: EnemyArchetype;
+  facing: 1 | -1;
+  anim: 'idle' | 'patrol' | 'chase' | 'windup' | 'attack' | 'recover' | 'stagger' | 'hurt' | 'ko';
+  animTime: number;
+  stridePhase: number;
+  scaleX: number;
+  scaleY: number;
+  hitFlash: number;
+  hp: number;
+  maxHp: number;
+  windupProgress: number;
+  alertLevel: number;
+  isStealthGuard: boolean;
+  bossPhase: number;
+  lang: Language;
+  bank: SpriteBank;
+}
+
+const glowCache = new Map<string, HTMLCanvasElement>();
+
+export function drawSoftGlow(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  radius: number,
+  innerColor: string,
+  outerColor: string
+): void {
+  const key = `${innerColor}|${outerColor}`;
+  let stamp = glowCache.get(key);
+  if (!stamp && typeof document !== 'undefined') {
+    stamp = document.createElement('canvas');
+    stamp.width = 128;
+    stamp.height = 128;
+    const gctx = stamp.getContext('2d');
+    if (gctx) {
+      const grad = gctx.createRadialGradient(64, 64, 4, 64, 64, 64);
+      grad.addColorStop(0, innerColor);
+      grad.addColorStop(1, outerColor);
+      gctx.fillStyle = grad;
+      gctx.fillRect(0, 0, 128, 128);
+    }
+    glowCache.set(key, stamp);
+  }
+  if (stamp) {
+    ctx.drawImage(stamp, x - radius, y - radius, radius * 2, radius * 2);
+  }
+}
+
+function drawSpriteGrounded(
+  ctx: CanvasRenderingContext2D,
+  sprite: SlicedSprite,
+  x: number,
+  groundY: number,
+  targetHeight: number,
+  facing: 1 | -1,
+  opts?: {
+    yOffset?: number;
+    scaleX?: number;
+    scaleY?: number;
+    rotation?: number;
+    alpha?: number;
+    flash?: number;
+    pivotTop?: boolean;
+  }
+): void {
+  const aspect = sprite.width / sprite.height;
+  const h = targetHeight;
+  const w = h * aspect;
+  const flipX = facing * sprite.nativeFacing;
+
+  ctx.save();
+  ctx.translate(x, groundY + (opts?.yOffset ?? 0));
+  if (opts?.rotation) ctx.rotate(opts.rotation);
+  ctx.scale(flipX * (opts?.scaleX ?? 1), opts?.scaleY ?? 1);
+  if (opts?.alpha !== undefined) ctx.globalAlpha = opts.alpha;
+  const drawY = opts?.pivotTop ? 0 : -h;
+  ctx.drawImage(sprite.canvas, -w / 2, drawY, w, h);
+  if (opts?.flash && opts.flash > 0) {
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = Math.min(0.68, opts.flash * 4.2);
+    ctx.drawImage(sprite.canvas, -w / 2, drawY, w, h);
+  }
+  ctx.restore();
+}
+
+export function drawKenji(ctx: CanvasRenderingContext2D, p: PlayerDrawParams): void {
+  const {
+    x,
+    groundY,
+    yOffset,
+    facing,
+    anim,
+    animTime,
+    stridePhase,
+    scaleX,
+    scaleY,
+    hitFlash,
+    parryActive,
+    hidden,
+    bank,
+    afterimages,
+  } = p;
+
+  const targetH = 174;
+
+  // Dynamic glowing dash & combo afterimage ghosts
+  for (const ghost of afterimages) {
+    const sp = bank.kenji[ghost.pose] ?? bank.kenji.idle;
+    if (!sp) continue;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = ghost.alpha * 0.5;
+    drawSpriteGrounded(ctx, sp, ghost.x, groundY, targetH, ghost.facing, {
+      yOffset: ghost.yOffset,
+    });
+    ctx.restore();
+  }
+
+  // Ground contact shadow
+  const shadowScale = Math.max(0.35, 1 + yOffset / 240);
+  ctx.save();
+  ctx.fillStyle = 'rgba(18, 12, 8, 0.46)';
+  ctx.beginPath();
+  ctx.ellipse(x, groundY + 4, 42 * shadowScale, 9 * shadowScale, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Pick from 8 REAL hand-painted poses!
+  const isRun = anim === 'run';
+  const isAttack = anim === 'attack1' || anim === 'attack2' || anim === 'attack3';
+  let spriteKey: keyof SpriteBank['kenji'] = 'idle';
+  let bobY = 0;
+  let rot = 0;
+  let dynSX = scaleX;
+  let dynSY = scaleY;
+
+  if (anim === 'idle') {
+    spriteKey = 'idle';
+    const breathe = Math.sin(animTime * 2.8);
+    dynSY *= 1 + breathe * 0.022;
+    dynSX *= 1 - breathe * 0.012;
+  } else if (isRun) {
+    // True 4-beat stride cycle alternating left-forward & right-forward painted frames!
+    const beat = Math.floor(stridePhase * 1.9) % 4;
+    spriteKey = beat === 0 ? 'runA' : beat === 1 ? 'idle' : beat === 2 ? 'runB' : 'runA';
+    bobY = -Math.abs(Math.sin(stridePhase * 2.9)) * 12;
+    rot = facing * (0.045 + Math.sin(stridePhase * 2.9) * 0.025);
+  } else if (anim === 'dash') {
+    spriteKey = Math.floor(animTime * 24) % 2 === 0 ? 'runB' : 'runA';
+    bobY = -8;
+    rot = facing * 0.16;
+    dynSX *= 1.1;
+    dynSY *= 0.9;
+  } else if (anim === 'jump') {
+    spriteKey = 'slashJump';
+    rot = facing * -0.05;
+  } else if (anim === 'fall') {
+    spriteKey = 'crouch';
+    rot = facing * 0.06;
+  } else if (anim === 'crouch') {
+    spriteKey = 'crouch';
+    const crouchBreathe = Math.sin(animTime * 2.2) * 0.015;
+    dynSY *= 0.96 + crouchBreathe;
+  } else if (anim === 'parry') {
+    spriteKey = 'parry';
+    dynSX *= 1.04;
+  } else if (anim === 'attack1') {
+    spriteKey = 'slash1';
+    const t = Math.min(1, animTime / 0.23);
+    rot = facing * (0.04 + t * 0.08);
+    dynSX *= 1 + Math.sin(t * Math.PI) * 0.08;
+  } else if (anim === 'attack2') {
+    spriteKey = 'slash2';
+    const t = Math.min(1, animTime / 0.23);
+    rot = facing * (-0.06 + t * 0.14);
+    dynSX *= 1 + Math.sin(t * Math.PI) * 0.1;
+  } else if (anim === 'attack3') {
+    spriteKey = 'slashJump';
+    const t = Math.min(1, animTime / 0.34);
+    bobY = -Math.sin(t * Math.PI) * 32;
+    rot = facing * (-0.08 + t * 0.24);
+    dynSX *= 1.08;
+  } else if (anim === 'hurt') {
+    spriteKey = 'idle';
+    rot = facing * -0.2;
+  } else if (anim === 'ko') {
+    spriteKey = 'idle';
+    rot = -facing * Math.min(1.42, animTime * 3.8);
+  }
+
+  const sp = bank.kenji[spriteKey] ?? bank.kenji.idle;
+  if (sp) {
+    // Slightly taller visual scale for wide crouching/jumping frames so proportions match 100%
+    const frameScaleH =
+      spriteKey === 'crouch' ? 142 : spriteKey === 'slash2' ? 156 : spriteKey === 'slashJump' ? 186 : targetH;
+    drawSpriteGrounded(ctx, sp, x, groundY, frameScaleH, facing, {
+      yOffset: yOffset + bobY,
+      scaleX: dynSX,
+      scaleY: dynSY,
+      rotation: rot,
+      alpha: hidden ? 0.54 : 1,
+      flash: hitFlash,
+    });
+  }
+
+  // Explosive layered calligraphic katana slash smear arcs!
+  if (isAttack && animTime < (anim === 'attack3' ? 0.32 : 0.23)) {
+    const dur = anim === 'attack3' ? 0.32 : 0.23;
+    const prog = animTime / dur;
+    const alpha = Math.max(0, 1 - prog * 0.85);
+    ctx.save();
+    ctx.translate(x + facing * 24, groundY + yOffset + bobY - 94);
+    ctx.scale(facing, 1);
+    ctx.globalAlpha = alpha;
+    ctx.lineCap = 'round';
+
+    if (anim === 'attack1') {
+      drawSoftGlow(ctx, 64, 0, 74, 'rgba(236, 192, 109, 0.44)', 'rgba(236, 192, 109, 0)');
+      ctx.strokeStyle = 'rgba(216, 164, 73, 0.72)';
+      ctx.lineWidth = 28 * (1 - prog * 0.45);
+      ctx.beginPath();
+      ctx.arc(8, 2, 86, -1.28, 0.72);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255, 248, 224, 0.96)';
+      ctx.lineWidth = 14 * (1 - prog * 0.5);
+      ctx.beginPath();
+      ctx.arc(14, 2, 92, -1.16, 0.65);
+      ctx.stroke();
+    } else if (anim === 'attack2') {
+      drawSoftGlow(ctx, 68, -4, 82, 'rgba(76, 180, 172, 0.5)', 'rgba(76, 180, 172, 0)');
+      ctx.strokeStyle = 'rgba(42, 166, 160, 0.72)';
+      ctx.lineWidth = 30 * (1 - prog * 0.45);
+      ctx.beginPath();
+      ctx.arc(10, -4, 92, -0.82, 1.25);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(220, 250, 248, 0.98)';
+      ctx.lineWidth = 15 * (1 - prog * 0.5);
+      ctx.beginPath();
+      ctx.arc(16, -4, 98, -0.7, 1.15);
+      ctx.stroke();
+    } else {
+      drawSoftGlow(ctx, 60, 0, 118, 'rgba(255, 194, 96, 0.58)', 'rgba(217, 83, 63, 0)');
+      ctx.strokeStyle = 'rgba(217, 77, 54, 0.8)';
+      ctx.lineWidth = 40 * (1 - prog * 0.42);
+      ctx.beginPath();
+      ctx.arc(14, 0, 108, -1.56, 1.14);
+      ctx.stroke();
+      ctx.strokeStyle = '#fff5d4';
+      ctx.lineWidth = 20 * (1 - prog * 0.48);
+      ctx.beginPath();
+      ctx.arc(20, 0, 114, -1.46, 1.04);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Parry moonlight deflection crescent ring with subtle ripple
+  if (parryActive) {
+    ctx.save();
+    ctx.translate(x + facing * 34, groundY + yOffset - 92);
+    ctx.scale(facing, 1);
+    drawSoftGlow(ctx, 0, 0, 68, 'rgba(220, 245, 255, 0.6)', 'rgba(76, 180, 172, 0)');
+    ctx.strokeStyle = '#eefaff';
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 44, -1.2, 1.2);
+    ctx.stroke();
+    ctx.strokeStyle = '#ecc06d';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(2, 0, 54, -0.95, 0.95);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+export function drawEnemy(ctx: CanvasRenderingContext2D, e: EnemyDrawParams): void {
+  const {
+    x,
+    groundY,
+    yOffset = 0,
+    archetype,
+    facing,
+    anim,
+    animTime,
+    stridePhase,
+    scaleX,
+    scaleY,
+    hitFlash,
+    hp,
+    maxHp,
+    windupProgress,
+    alertLevel,
+    isStealthGuard,
+    bossPhase,
+    lang,
+    bank,
+  } = e;
+
+  const isBoss = archetype === 'boss';
+  const baseH = isBoss ? 248 : archetype === 'warden' ? 192 : archetype === 'assassin' ? 172 : 178;
+  const set = bank.enemyAnims[archetype];
+
+  // Stealth lantern vision cone
+  if (isStealthGuard && anim !== 'ko' && anim !== 'chase' && anim !== 'attack' && anim !== 'windup') {
+    const coneLen = archetype === 'archer' ? 300 : 225;
+    ctx.save();
+    const sway = Math.sin(animTime * 2.2) * 14;
+    const grad = ctx.createLinearGradient(x, groundY + yOffset - 60, x + facing * coneLen, groundY + yOffset - 12);
+    const isSuspicious = alertLevel > 15;
+    grad.addColorStop(0, isSuspicious ? 'rgba(235, 102, 54, 0.36)' : 'rgba(238, 196, 102, 0.25)');
+    grad.addColorStop(1, 'rgba(238, 196, 102, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(x + facing * 14, groundY + yOffset - baseH * 0.56);
+    ctx.lineTo(x + facing * coneLen, groundY + yOffset - 140 + sway);
+    ctx.lineTo(x + facing * coneLen, groundY + yOffset + 6);
+    ctx.lineTo(x + facing * 14, groundY + yOffset + 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Fiery dread aura beneath Boss
+  if (isBoss && anim !== 'ko') {
+    const pulse = 1 + Math.sin(animTime * 6) * 0.1;
+    drawSoftGlow(
+      ctx,
+      x,
+      groundY + yOffset - baseH * 0.45,
+      (bossPhase >= 2 ? 168 : 118) * pulse,
+      bossPhase >= 2 ? 'rgba(255, 102, 42, 0.48)' : 'rgba(220, 74, 42, 0.28)',
+      'rgba(220, 74, 42, 0)'
+    );
+  }
+
+  // Ground contact shadow
+  ctx.save();
+  ctx.fillStyle = 'rgba(14, 8, 10, 0.46)';
+  ctx.beginPath();
+  ctx.ellipse(x, groundY + yOffset + 4, isBoss ? 60 : 40, isBoss ? 12 : 8.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Select TRUE MULTI-FRAME hand-painted enemy sprite!
+  let sp: SlicedSprite | null = set.idle ?? bank.enemies[archetype];
+  let bobY = 0;
+  let rot = 0;
+  let alpha = 1;
+  let dynSX = scaleX;
+  let dynSY = scaleY;
+  let targetH = baseH;
+
+  const moving = anim === 'patrol' || anim === 'chase';
+  if (anim === 'idle') {
+    const b = Math.sin(animTime * 2.6 + x * 0.03);
+    dynSY *= 1 + b * 0.024;
+    dynSX *= 1 - b * 0.012;
+  } else if (moving) {
+    const cycle = Math.floor(stridePhase * 1.9) % 3;
+    if (archetype === 'scout' || archetype === 'assassin') {
+      sp = cycle === 0 ? set.walkA ?? set.idle : cycle === 1 ? set.walkB ?? set.idle : set.idle;
+    } else {
+      sp = cycle === 0 ? set.walkA ?? set.idle : set.idle;
+    }
+    bobY = -Math.abs(Math.sin(stridePhase * 2.8)) * (isBoss ? 8 : 10);
+    rot = facing * Math.sin(stridePhase * 2.8) * 0.04;
+  } else if (anim === 'windup') {
+    sp = set.windup ?? set.idle;
+    targetH = isBoss ? baseH * 1.24 : archetype === 'archer' ? baseH * 1.18 : baseH * 1.12;
+    rot = -facing * 0.08 * windupProgress;
+    dynSY *= 1 + windupProgress * 0.04;
+  } else if (anim === 'attack') {
+    sp = set.attack ?? set.idle;
+    targetH = archetype === 'archer' ? baseH * 1.18 : archetype === 'warden' ? baseH * 1.06 : baseH;
+    rot = facing * 0.08;
+    dynSX *= 1.08;
+  } else if (anim === 'stagger' || anim === 'hurt') {
+    sp = set.stagger ?? set.idle;
+    rot = -facing * (anim === 'stagger' ? 0.14 : 0.18);
+  } else if (anim === 'ko') {
+    sp = set.stagger ?? set.idle;
+    rot = -facing * Math.min(1.48, animTime * 4.2);
+    alpha = Math.max(0, 1 - animTime * 1.2);
+  }
+
+  if (sp) {
+    drawSpriteGrounded(ctx, sp, x, groundY, targetH, facing, {
+      yOffset: yOffset + bobY,
+      scaleX: dynSX,
+      scaleY: dynSY,
+      rotation: rot,
+      alpha,
+      flash: hitFlash,
+    });
+  }
+
+  // Dynamic Enemy Slash / Flame Arc during Attack!
+  if (anim === 'attack' && archetype !== 'archer' && animTime < 0.24) {
+    const prog = animTime / 0.24;
+    ctx.save();
+    ctx.translate(x + facing * (isBoss ? 52 : 34), groundY + yOffset - baseH * 0.48);
+    ctx.scale(facing, 1);
+    ctx.globalAlpha = Math.max(0, 1 - prog);
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = isBoss ? '#ff7c34' : '#f45b42';
+    ctx.lineWidth = (isBoss ? 34 : 18) * (1 - prog * 0.5);
+    ctx.beginPath();
+    ctx.arc(0, 0, isBoss ? 112 : 68, -1.25, 0.88);
+    ctx.stroke();
+    ctx.strokeStyle = isBoss ? '#ffe794' : '#fff0db';
+    ctx.lineWidth = (isBoss ? 14 : 7) * (1 - prog * 0.5);
+    ctx.beginPath();
+    ctx.arc(4, 0, isBoss ? 118 : 72, -1.1, 0.72);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Enemy weapon telegraph spark glint (clear parry cue)
+  if (anim === 'windup' && windupProgress > 0.25) {
+    const gx = x + facing * (isBoss ? 56 : 36);
+    const gy = groundY + yOffset - baseH * 0.72;
+    const r = 16 + Math.sin(windupProgress * Math.PI) * 20;
+    ctx.save();
+    drawSoftGlow(
+      ctx,
+      gx,
+      gy,
+      r * 2.4,
+      windupProgress > 0.58 ? 'rgba(255, 76, 46, 0.78)' : 'rgba(255, 214, 102, 0.65)',
+      'rgba(255, 82, 52, 0)'
+    );
+    ctx.strokeStyle = windupProgress > 0.58 ? '#ff4a32' : '#ffe07a';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(gx - r, gy);
+    ctx.lineTo(gx + r, gy);
+    ctx.moveTo(gx, gy - r);
+    ctx.lineTo(gx, gy + r);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Micro HP & status cues
+  if (!isBoss && anim !== 'ko') {
+    const topY = groundY + yOffset - baseH - 14;
+    if (hp < maxHp) {
+      const bw = 54;
+      ctx.fillStyle = 'rgba(12, 10, 14, 0.8)';
+      ctx.fillRect(x - bw / 2 - 1, topY - 1, bw + 2, 7);
+      ctx.fillStyle = '#c44435';
+      ctx.fillRect(x - bw / 2, topY, bw * Math.max(0, hp / maxHp), 5);
+    }
+    if (alertLevel > 12 && alertLevel < 100) {
+      ctx.fillStyle = '#f2c15f';
+      ctx.font = 'bold 18px Vazirmatn, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(lang === 'en' ? '?' : '؟', x, topY - 8);
+    } else if (anim === 'stagger') {
+      ctx.fillStyle = '#eefaff';
+      ctx.font = 'bold 13px Vazirmatn, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(lang === 'en' ? 'OPEN' : 'بی‌دفاع', x, topY - 8);
+    }
+  }
+}
+
+export function drawPlatform(
+  ctx: CanvasRenderingContext2D,
+  plat: PlatformDef,
+  groundY: number,
+  bank: SpriteBank
+): void {
+  const topY = groundY - plat.elevation;
+  ctx.save();
+  // Soft shadow underneath stone balcony
+  ctx.fillStyle = 'rgba(8, 12, 18, 0.34)';
+  ctx.beginPath();
+  ctx.ellipse(plat.x, topY + 34, plat.width * 0.44, 12, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const sp = bank.extras.platform;
+  if (sp) {
+    const aspect = sp.width / sp.height;
+    const h = Math.max(46, plat.width / aspect);
+    ctx.drawImage(sp.canvas, plat.x - plat.width / 2, topY - 6, plat.width, h);
+  }
+  ctx.restore();
+}
+
+export function drawHangingBrazier(
+  ctx: CanvasRenderingContext2D,
+  hb: HangingBrazierDef,
+  groundY: number,
+  time: number,
+  broken: boolean,
+  bank: SpriteBank
+): void {
+  if (broken) return;
+  const anchorY = 0;
+  const hangY = groundY - hb.height;
+  const swing = Math.sin(time * 1.65 + hb.x * 0.013) * 0.055;
+  ctx.save();
+  // Hanging chain stretching to an iron ceiling bracket collar
+  const bobX = hb.x + Math.sin(swing) * 28;
+  ctx.fillStyle = '#2c221b';
+  ctx.fillRect(hb.x - 16, anchorY, 32, 8);
+  ctx.fillStyle = '#b9893d';
+  ctx.beginPath();
+  ctx.arc(hb.x, anchorY + 10, 6.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(42, 34, 28, 0.92)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(hb.x, anchorY + 10);
+  ctx.lineTo(bobX, hangY - 46);
+  ctx.stroke();
+
+  drawSoftGlow(ctx, bobX, hangY - 10, 74 + Math.sin(time * 7) * 8, 'rgba(255, 178, 72, 0.56)', 'rgba(255, 120, 32, 0)');
+  const sp = bank.extras.hangingBrazier;
+  if (sp) {
+    drawSpriteGrounded(ctx, sp, bobX, hangY - 76, 108, 1, {
+      pivotTop: true,
+      rotation: swing,
+    });
+  }
+  ctx.restore();
+}
+
+export function drawAlly(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  groundY: number,
+  speaker: SpeakerId,
+  time: number,
+  bank: SpriteBank
+): void {
+  const portrait = bank.portraits[speaker];
+  const floatY = Math.sin(time * 2.2) * 5;
+  const r = 40;
+  const cy = groundY - 96 + floatY;
+  ctx.save();
+
+  ctx.fillStyle = 'rgba(236, 192, 109, 0.24)';
+  ctx.beginPath();
+  ctx.ellipse(x, groundY + 2, 36 + Math.sin(time * 3) * 3, 7.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(236, 192, 109, 0.55)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  drawSoftGlow(ctx, x, cy, 82, 'rgba(236, 192, 109, 0.36)', 'rgba(76, 180, 172, 0)');
+
+  // Slowly rotating filigree ring
+  ctx.save();
+  ctx.translate(x, cy);
+  ctx.rotate(time * 0.35);
+  ctx.strokeStyle = 'rgba(76, 180, 172, 0.72)';
+  ctx.lineWidth = 2.4;
+  ctx.setLineDash([12, 6]);
+  ctx.beginPath();
+  ctx.arc(0, 0, r + 7, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = '#ecc06d';
+  for (let a = 0; a < 4; a++) {
+    const ang = (a * Math.PI) / 2;
+    const fx = Math.cos(ang) * (r + 8);
+    const fy = Math.sin(ang) * (r + 8);
+    ctx.save();
+    ctx.translate(fx, fy);
+    ctx.rotate(Math.PI / 4);
+    ctx.fillRect(-3.5, -3.5, 7, 7);
+    ctx.restore();
+  }
+  ctx.restore();
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(x, cy, r, 0, Math.PI * 2);
+  ctx.fillStyle = '#152538';
+  ctx.fill();
+  ctx.clip();
+  if (portrait) ctx.drawImage(portrait, x - r, cy - r, r * 2, r * 2);
+  ctx.restore();
+
+  ctx.strokeStyle = '#ecc06d';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(x, cy, r, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+export function drawCoverSpot(
+  ctx: CanvasRenderingContext2D,
+  spot: CoverSpot,
+  groundY: number,
+  time: number,
+  bank: SpriteBank
+): void {
+  const { x, width, kind } = spot;
+  ctx.save();
+  if (kind === 'reeds' && bank.props.shrub) {
+    const sway = Math.sin(time * 1.9 + x * 0.02) * 0.036;
+    drawSpriteGrounded(ctx, bank.props.shrub, x, groundY + 6, 120, 1, {
+      rotation: sway,
+      scaleX: width / 118,
+    });
+  } else if (kind === 'pillar' && bank.props.column) {
+    drawSpriteGrounded(ctx, bank.props.column, x, groundY + 4, 182, 1);
+  } else if (kind === 'curtain' && bank.props.shrub) {
+    const sway = Math.cos(time * 1.7 + x * 0.02) * 0.03;
+    drawSpriteGrounded(ctx, bank.props.shrub, x, groundY + 6, 128, -1, {
+      alpha: 0.94,
+      rotation: sway,
+      scaleX: width / 118,
+    });
+  }
+  ctx.restore();
+}
+
+export function drawProp(
+  ctx: CanvasRenderingContext2D,
+  prop: PropItem,
+  groundY: number,
+  time: number,
+  bank: SpriteBank
+): void {
+  const { x, kind } = prop;
+  ctx.save();
+  if (kind === 'lantern' && bank.props.lantern) {
+    const glowPulse = 1 + Math.sin(time * 4.2 + x) * 0.14;
+    ctx.fillStyle = 'rgba(18, 12, 8, 0.34)';
+    ctx.beginPath();
+    ctx.ellipse(x - 12, groundY + 4, 24, 5.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    drawSoftGlow(ctx, x + 22, groundY - 128, 98 * glowPulse, 'rgba(255, 198, 96, 0.56)', 'rgba(255, 160, 60, 0)');
+    const sway = Math.sin(time * 1.45 + x * 0.02) * 0.016;
+    drawSpriteGrounded(ctx, bank.props.lantern, x, groundY + 4, 192, 1, { rotation: sway });
+  } else if (kind === 'cypress' && bank.props.cypress) {
+    ctx.fillStyle = 'rgba(18, 12, 8, 0.38)';
+    ctx.beginPath();
+    ctx.ellipse(x, groundY + 5, 36, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    const sway = Math.sin(time * 1.1 + x * 0.01) * 0.032 + Math.sin(time * 2.3) * 0.008;
+    drawSpriteGrounded(ctx, bank.props.cypress, x, groundY + 6, 265, 1, { rotation: sway });
+  } else if (kind === 'brazier' && bank.props.brazier) {
+    ctx.fillStyle = 'rgba(18, 12, 8, 0.42)';
+    ctx.beginPath();
+    ctx.ellipse(x, groundY + 5, 34, 7.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    const flick = 1 + Math.sin(time * 11 + x) * 0.065;
+    drawSoftGlow(ctx, x, groundY - 102, 122 + Math.sin(time * 9) * 14, 'rgba(255, 152, 54, 0.58)', 'rgba(255, 92, 30, 0)');
+    drawSpriteGrounded(ctx, bank.props.brazier, x, groundY + 4, 138, 1, { scaleY: flick });
+    // Live rising flame embers!
+    for (let i = 0; i < 4; i++) {
+      const cycle = ((time * 1.4 + i * 0.27 + x * 0.01) % 1);
+      const ex = x + Math.sin(time * 6 + i * 2) * 12;
+      const ey = groundY - 92 - cycle * 66;
+      ctx.fillStyle = `rgba(255, ${180 + Math.floor((1 - cycle) * 60)}, 80, ${(1 - cycle) * 0.85})`;
+      ctx.beginPath();
+      ctx.arc(ex, ey, 2.5 * (1 - cycle * 0.6), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (kind === 'column' && bank.props.column) {
+    ctx.fillStyle = 'rgba(18, 12, 8, 0.4)';
+    ctx.beginPath();
+    ctx.ellipse(x, groundY + 5, 42, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    drawSpriteGrounded(ctx, bank.props.column, x, groundY + 4, 218, 1, { alpha: 0.96 });
+  } else if (kind === 'banner' && bank.props.lantern) {
+    drawSoftGlow(ctx, x + 16, groundY - 122, 68, 'rgba(255, 192, 88, 0.36)', 'rgba(255, 148, 48, 0)');
+    drawSpriteGrounded(ctx, bank.props.lantern, x, groundY + 4, 180, -1);
+  } else if (kind === 'carpet') {
+    ctx.fillStyle = 'rgba(138, 36, 30, 0.78)';
+    ctx.fillRect(x - 115, groundY - 2, 230, 7);
+    ctx.fillStyle = 'rgba(216, 164, 73, 0.72)';
+    ctx.fillRect(x - 106, groundY, 212, 2.2);
+  }
+  ctx.restore();
+}
+
+export function drawInteractive(
+  ctx: CanvasRenderingContext2D,
+  obj: InteractiveObject,
+  groundY: number,
+  time: number,
+  completed: boolean,
+  isNear: boolean,
+  bellRingTimer: number,
+  bank: SpriteBank
+): void {
+  const { x, kind } = obj;
+  const baseY = groundY + (obj.yOffset ?? 0);
+  ctx.save();
+  const pulse = Math.sin(time * 3.1) * 4;
+
+  if (kind === 'codex' && !completed && bank.items.scroll) {
+    drawSoftGlow(ctx, x, baseY - 62 + pulse, 62, 'rgba(236, 192, 109, 0.68)', 'rgba(236, 192, 109, 0)');
+    // Rotating golden star halo around floating scroll
+    ctx.save();
+    ctx.translate(x, baseY - 58 + pulse);
+    ctx.rotate(time * 1.1);
+    ctx.strokeStyle = 'rgba(236, 192, 109, 0.55)';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([7, 7]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 38, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    drawSpriteGrounded(ctx, bank.items.scroll, x, baseY - 18 + pulse, 84, 1, {
+      rotation: Math.sin(time * 2.1) * 0.1,
+    });
+  } else if (kind === 'puzzle' && bank.items.astrolabe) {
+    // Rotating star halo behind astrolabe
+    ctx.save();
+    ctx.translate(x, baseY - 114);
+    ctx.rotate(time * (completed ? 0.8 : 0.35));
+    ctx.strokeStyle = completed ? 'rgba(93, 214, 204, 0.65)' : 'rgba(236, 192, 109, 0.48)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([10, 8]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 62, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    drawSoftGlow(
+      ctx,
+      x,
+      baseY - 118,
+      completed ? 84 : 76,
+      completed ? 'rgba(76, 180, 172, 0.56)' : 'rgba(236, 192, 109, 0.4)',
+      'rgba(76, 180, 172, 0)'
+    );
+    drawSpriteGrounded(ctx, bank.items.astrolabe, x, baseY + 4, 172, 1);
+  } else if (kind === 'shrine' && bank.items.shrine) {
+    drawSoftGlow(ctx, x, baseY - 82, 86, 'rgba(76, 180, 172, 0.55)', 'rgba(76, 180, 172, 0)');
+    drawSpriteGrounded(ctx, bank.items.shrine, x, baseY + 4, 162, 1, {
+      alpha: completed ? 0.72 : 1,
+    });
+    // Animated rising turquoise water droplets
+    for (let i = 0; i < 3; i++) {
+      const cyc = (time * 0.9 + i * 0.33) % 1;
+      ctx.fillStyle = `rgba(128, 240, 232, ${(1 - cyc) * 0.7})`;
+      ctx.beginPath();
+      ctx.arc(x + Math.sin(time * 3 + i) * 14, baseY - 58 - cyc * 42, 3 * (1 - cyc * 0.5), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (kind === 'bell' && bank.extras.bell) {
+    const ringSwing = bellRingTimer > 0 ? Math.sin(time * 28) * Math.min(0.14, bellRingTimer * 0.08) : 0;
+    if (bellRingTimer > 0) {
+      // Expanding golden echo soundwave rings!
+      const prog = 1 - Math.min(1, bellRingTimer / 1.4);
+      ctx.strokeStyle = `rgba(236, 192, 109, ${(1 - prog) * 0.8})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(x, baseY - 72, 24 + prog * 180, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    drawSpriteGrounded(ctx, bank.extras.bell, x, baseY + 4, 134, 1, { rotation: ringSwing });
+  } else if (kind === 'seal' && bank.extras.seal) {
+    if (completed) {
+      drawSoftGlow(ctx, x, baseY - 26, 94 + Math.sin(time * 4) * 10, 'rgba(76, 214, 204, 0.65)', 'rgba(236, 192, 109, 0)');
+      // Rising vertical beam of turquoise-gold light!
+      const beam = ctx.createLinearGradient(x, baseY, x, baseY - 210);
+      beam.addColorStop(0, 'rgba(93, 214, 204, 0.36)');
+      beam.addColorStop(1, 'rgba(93, 214, 204, 0)');
+      ctx.fillStyle = beam;
+      ctx.fillRect(x - 28, baseY - 210, 56, 210);
+    } else {
+      drawSoftGlow(ctx, x, baseY - 18, 48 + Math.sin(time * 3) * 8, 'rgba(236, 192, 109, 0.4)', 'rgba(236, 192, 109, 0)');
+    }
+    drawSpriteGrounded(ctx, bank.extras.seal, x, baseY + 4, 58, 1);
+  } else if (kind === 'ally' && obj.allySpeaker) {
+    drawAlly(ctx, x, baseY, obj.allySpeaker, time, bank);
+  }
+
+  // Contextual floating E badge
+  if (isNear && (!completed || kind === 'bell')) {
+    const promptY = kind === 'codex' ? baseY - 124 : kind === 'seal' ? baseY - 82 : baseY - 160;
+    ctx.strokeStyle = 'rgba(236, 192, 109, 0.94)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(x, promptY + pulse * 0.6, 15, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#0e1928';
+    ctx.beginPath();
+    ctx.arc(x, promptY + pulse * 0.6, 13.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#f4ead6';
+    ctx.font = 'bold 13px IBM Plex Mono, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('E', x, promptY + pulse * 0.6);
+  }
+
+  ctx.restore();
+}
+
+export function drawZoneGate(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  groundY: number,
+  time: number,
+  unlocked: boolean,
+  bank: SpriteBank
+): void {
+  ctx.save();
+  if (unlocked) {
+    drawSoftGlow(
+      ctx,
+      x,
+      groundY - 110,
+      132 + Math.sin(time * 3.4) * 14,
+      'rgba(76, 180, 172, 0.56)',
+      'rgba(236, 192, 109, 0)'
+    );
+    // Sweeping golden archway rays
+    for (let i = 0; i < 3; i++) {
+      const a = Math.sin(time * 2 + i * 2.1) * 0.28;
+      ctx.save();
+      ctx.translate(x, groundY - 108);
+      ctx.rotate(a);
+      ctx.fillStyle = 'rgba(255, 224, 148, 0.14)';
+      ctx.beginPath();
+      ctx.moveTo(-14, 108);
+      ctx.lineTo(14, 108);
+      ctx.lineTo(36, -96);
+      ctx.lineTo(-36, -96);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+  if (bank.items.gate) {
+    drawSpriteGrounded(ctx, bank.items.gate, x, groundY + 6, 232, 1);
+  }
+  ctx.restore();
+}
