@@ -1,3 +1,4 @@
+import { computeKoHalvesTransform } from './rules';
 import type { SlicedSprite, SpriteBank } from './spriteSheet';
 import type {
   CoverSpot,
@@ -72,6 +73,8 @@ export interface EnemyDrawParams {
   alertLevel: number;
   isStealthGuard: boolean;
   bossPhase: number;
+  koDir?: 1 | -1;
+  koCutAngle?: number;
   lang: Language;
   bank: SpriteBank;
 }
@@ -161,11 +164,31 @@ export function drawKenji(ctx: CanvasRenderingContext2D, p: PlayerDrawParams): v
     isMoving = false,
     isBurning = false,
     isStealthLunge = false,
+    scarfNodes,
     bank,
     afterimages,
   } = p;
 
   const targetH = 174;
+
+  // Flowing multi-segment silk scarf behind Kenji (continuous 60fps cloth wave!)
+  if (scarfNodes && scarfNodes.length >= 3) {
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let i = 0; i < scarfNodes.length - 1; i++) {
+      const a = scarfNodes[i];
+      const b = scarfNodes[i + 1];
+      const t = i / (scarfNodes.length - 1);
+      ctx.strokeStyle = i % 2 === 0 ? 'rgba(176, 48, 42, 0.88)' : 'rgba(140, 32, 30, 0.84)';
+      ctx.lineWidth = (11 - t * 6.5) * (hidden ? 0.65 : 1);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
 
   // Dynamic glowing dash & combo afterimage ghosts
   for (const ghost of afterimages) {
@@ -288,54 +311,100 @@ export function drawKenji(ctx: CanvasRenderingContext2D, p: PlayerDrawParams): v
     });
   }
 
-  // Explosive layered calligraphic katana slash smear arcs!
-  if (isAttack && animTime < (anim === 'attack3' ? 0.32 : 0.23)) {
-    const dur = anim === 'attack3' ? 0.32 : 0.23;
+  // Ultra-sharp tapered calligraphic katana slash ribbons!
+  if (isAttack && animTime < (anim === 'attack3' ? 0.34 : 0.25)) {
+    const dur = anim === 'attack3' ? 0.34 : 0.25;
     const prog = animTime / dur;
-    const alpha = Math.max(0, 1 - prog * 0.85);
+    const easeOut = 1 - Math.pow(1 - prog, 2.4);
+    const alpha = Math.max(0, 1 - prog * 0.92);
     ctx.save();
-    ctx.translate(x + facing * 24, groundY + yOffset + bobY - 94);
+    ctx.translate(x + facing * 28, groundY + yOffset + bobY - 94);
     ctx.scale(facing, 1);
     ctx.globalAlpha = alpha;
-    ctx.lineCap = 'round';
 
-    if (anim === 'attack1') {
-      drawSoftGlow(ctx, 64, 0, 74, 'rgba(236, 192, 109, 0.44)', 'rgba(236, 192, 109, 0)');
-      ctx.strokeStyle = 'rgba(216, 164, 73, 0.72)';
-      ctx.lineWidth = 28 * (1 - prog * 0.45);
+    const rOuter = anim === 'attack3' ? 126 : anim === 'attack2' ? 106 : 98;
+    const sweepStart = anim === 'attack3' ? -1.7 : anim === 'attack2' ? 1.15 : -1.42;
+    const sweepEnd = anim === 'attack3' ? 1.18 : anim === 'attack2' ? -0.95 : 0.88;
+    const sweepMid = sweepStart + (sweepEnd - sweepStart) * (0.35 + easeOut * 0.65);
+
+    const drawCrescent = (
+      rad: number,
+      thickness: number,
+      startA: number,
+      endA: number,
+      fill: string
+    ) => {
+      const steps = 16;
+      const ptsOut: { x: number; y: number }[] = [];
+      const ptsIn: { x: number; y: number }[] = [];
+      for (let i = 0; i <= steps; i++) {
+        const u = i / steps;
+        const a = startA + (endA - startA) * u;
+        const taper = Math.sin(u * Math.PI) * (0.35 + u * 0.85);
+        const w = thickness * taper;
+        ptsOut.push({ x: Math.cos(a) * (rad + w * 0.42), y: Math.sin(a) * (rad + w * 0.42) });
+        ptsIn.push({ x: Math.cos(a) * (rad - w * 0.85), y: Math.sin(a) * (rad - w * 0.85) });
+      }
+      ctx.fillStyle = fill;
       ctx.beginPath();
-      ctx.arc(8, 2, 86, -1.28, 0.72);
-      ctx.stroke();
-      ctx.strokeStyle = 'rgba(255, 248, 224, 0.96)';
-      ctx.lineWidth = 14 * (1 - prog * 0.5);
-      ctx.beginPath();
-      ctx.arc(14, 2, 92, -1.16, 0.65);
-      ctx.stroke();
-    } else if (anim === 'attack2') {
-      drawSoftGlow(ctx, 68, -4, 82, 'rgba(76, 180, 172, 0.5)', 'rgba(76, 180, 172, 0)');
-      ctx.strokeStyle = 'rgba(42, 166, 160, 0.72)';
-      ctx.lineWidth = 30 * (1 - prog * 0.45);
-      ctx.beginPath();
-      ctx.arc(10, -4, 92, -0.82, 1.25);
-      ctx.stroke();
-      ctx.strokeStyle = 'rgba(220, 250, 248, 0.98)';
-      ctx.lineWidth = 15 * (1 - prog * 0.5);
-      ctx.beginPath();
-      ctx.arc(16, -4, 98, -0.7, 1.15);
-      ctx.stroke();
-    } else {
-      drawSoftGlow(ctx, 60, 0, 118, 'rgba(255, 194, 96, 0.58)', 'rgba(217, 83, 63, 0)');
-      ctx.strokeStyle = 'rgba(217, 77, 54, 0.8)';
-      ctx.lineWidth = 40 * (1 - prog * 0.42);
-      ctx.beginPath();
-      ctx.arc(14, 0, 108, -1.56, 1.14);
-      ctx.stroke();
-      ctx.strokeStyle = '#fff5d4';
-      ctx.lineWidth = 20 * (1 - prog * 0.48);
-      ctx.beginPath();
-      ctx.arc(20, 0, 114, -1.46, 1.04);
-      ctx.stroke();
-    }
+      ctx.moveTo(ptsOut[0].x, ptsOut[0].y);
+      for (let i = 1; i < ptsOut.length; i++) ctx.lineTo(ptsOut[i].x, ptsOut[i].y);
+      for (let i = ptsIn.length - 1; i >= 0; i--) ctx.lineTo(ptsIn[i].x, ptsIn[i].y);
+      ctx.closePath();
+      ctx.fill();
+    };
+
+    const glowCol =
+      anim === 'attack3'
+        ? 'rgba(255, 168, 72, 0.62)'
+        : anim === 'attack2'
+        ? 'rgba(92, 230, 218, 0.56)'
+        : 'rgba(255, 224, 152, 0.5)';
+    drawSoftGlow(ctx, rOuter * 0.62, 0, rOuter * 0.92, glowCol, 'rgba(0,0,0,0)');
+
+    // Wide heat/ink outer trail
+    drawCrescent(
+      rOuter - 8,
+      (anim === 'attack3' ? 44 : 28) * (1 - prog * 0.48),
+      sweepStart,
+      sweepMid,
+      anim === 'attack3'
+        ? 'rgba(196, 48, 34, 0.86)'
+        : anim === 'attack2'
+        ? 'rgba(34, 158, 152, 0.78)'
+        : 'rgba(202, 134, 48, 0.74)'
+    );
+
+    // Mid blazing steel core
+    drawCrescent(
+      rOuter + 2,
+      (anim === 'attack3' ? 22 : 14) * (1 - prog * 0.5),
+      sweepStart + (sweepMid - sweepStart) * 0.2,
+      sweepMid,
+      anim === 'attack3' ? 'rgba(255, 216, 124, 0.96)' : 'rgba(218, 248, 255, 0.94)'
+    );
+
+    // Razor-thin hot white leading edge
+    drawCrescent(
+      rOuter + 8,
+      (anim === 'attack3' ? 8 : 5.5) * (1 - prog * 0.35),
+      sweepStart + (sweepMid - sweepStart) * 0.38,
+      sweepMid + (sweepMid >= sweepStart ? 0.08 : -0.08),
+      '#ffffff'
+    );
+
+    // Crisp leading spark needle right at blade tip
+    const tipX = Math.cos(sweepMid) * (rOuter + 8);
+    const tipY = Math.sin(sweepMid) * (rOuter + 8);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(tipX - 18, tipY);
+    ctx.lineTo(tipX + 18, tipY);
+    ctx.moveTo(tipX, tipY - 11);
+    ctx.lineTo(tipX, tipY + 11);
+    ctx.stroke();
+
     ctx.restore();
   }
 
@@ -397,6 +466,8 @@ export function drawEnemy(ctx: CanvasRenderingContext2D, e: EnemyDrawParams): vo
     alertLevel,
     isStealthGuard,
     bossPhase,
+    koDir = 1,
+    koCutAngle = -0.34,
     lang,
     bank,
   } = e;
@@ -483,9 +554,99 @@ export function drawEnemy(ctx: CanvasRenderingContext2D, e: EnemyDrawParams): vo
     sp = set.stagger ?? set.idle;
     rot = -facing * (anim === 'stagger' ? 0.14 : 0.18);
   } else if (anim === 'ko') {
-    sp = set.stagger ?? set.idle;
-    rot = -facing * Math.min(1.48, animTime * 4.2);
-    alpha = Math.max(0, 1 - animTime * 1.2);
+    const koSprite = set.stagger ?? set.idle;
+    const koT = computeKoHalvesTransform(animTime, koDir, isBoss);
+    if (koSprite && koT.alpha > 0.01) {
+      const aspect = koSprite.width / koSprite.height;
+      const h = baseH;
+      const w = h * aspect;
+      const flipX = facing * koSprite.nativeFacing;
+      const cutY = -h * 0.56;
+      const slope = Math.tan(koCutAngle) * koDir;
+      const halfW = w * 0.85;
+      const yLeft = cutY - slope * halfW;
+      const yRight = cutY + slope * halfW;
+      const seamAlpha = koT.seamGlow;
+      const flashWhite = animTime < 0.08 ? 1 - animTime / 0.08 : 0;
+
+      // Ground shock-glow during collapse
+      if (seamAlpha > 0.05) {
+        drawSoftGlow(
+          ctx,
+          x,
+          groundY + yOffset - h * 0.52,
+          (isBoss ? 148 : 96) * (0.7 + (1 - seamAlpha) * 0.5),
+          `rgba(255, 88, 52, ${(seamAlpha * 0.62).toFixed(3)})`,
+          'rgba(180, 24, 24, 0)'
+        );
+      }
+
+      // Lower legs half: trembles then drops to knees
+      ctx.save();
+      ctx.translate(x + koT.lowerX, groundY + yOffset + koT.lowerY);
+      ctx.rotate(koT.lowerRot);
+      ctx.scale(1, koT.lowerScaleY);
+      ctx.globalAlpha = koT.alpha;
+      ctx.beginPath();
+      ctx.moveTo(-halfW, yLeft);
+      ctx.lineTo(halfW, yRight);
+      ctx.lineTo(halfW, 24);
+      ctx.lineTo(-halfW, 24);
+      ctx.closePath();
+      ctx.clip();
+      ctx.save();
+      ctx.scale(flipX * dynSX, dynSY);
+      ctx.drawImage(koSprite.canvas, -w / 2, -h, w, h);
+      if (flashWhite > 0.02) {
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = flashWhite * 0.82;
+        ctx.drawImage(koSprite.canvas, -w / 2, -h, w, h);
+      }
+      ctx.restore();
+      ctx.restore();
+
+      // Upper torso & head half: violently slides diagonally along the katana cut & arcs back
+      ctx.save();
+      ctx.translate(x + koT.upperX, groundY + yOffset + koT.upperY);
+      ctx.translate(0, cutY);
+      ctx.rotate(koT.upperRot);
+      ctx.translate(0, -cutY);
+      ctx.globalAlpha = koT.alpha;
+      ctx.beginPath();
+      ctx.moveTo(-halfW, -h - 48);
+      ctx.lineTo(halfW, -h - 48);
+      ctx.lineTo(halfW, yRight);
+      ctx.lineTo(-halfW, yLeft);
+      ctx.closePath();
+      ctx.clip();
+      ctx.save();
+      ctx.scale(flipX * dynSX, dynSY);
+      ctx.drawImage(koSprite.canvas, -w / 2, -h, w, h);
+      if (flashWhite > 0.02) {
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = flashWhite * 0.85;
+        ctx.drawImage(koSprite.canvas, -w / 2, -h, w, h);
+      }
+      ctx.restore();
+      ctx.restore();
+
+      // Blazing razor cut seam flash right between splitting halves!
+      if (seamAlpha > 0.04) {
+        const stretch = 1 + (1 - seamAlpha) * 1.4;
+        ctx.save();
+        ctx.translate(x, groundY + yOffset + cutY);
+        ctx.rotate(Math.atan(slope));
+        ctx.globalAlpha = seamAlpha;
+        ctx.fillStyle = '#d92f29';
+        ctx.fillRect(-w * 0.7 * stretch, -5 * seamAlpha, w * 1.4 * stretch, 10 * seamAlpha);
+        ctx.fillStyle = '#ffcf74';
+        ctx.fillRect(-w * 0.85 * stretch, -2.5 * seamAlpha, w * 1.7 * stretch, 5 * seamAlpha);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(-w * 0.95 * stretch, -1.2, w * 1.9 * stretch, 2.4);
+        ctx.restore();
+      }
+    }
+    sp = null;
   }
 
   if (sp) {
@@ -1111,3 +1272,102 @@ export function drawChaseFireWall(
   ctx.restore();
 }
 
+export interface SeverShardRender {
+  kind: 'helm' | 'arm' | 'leg' | 'blade' | 'pauldron';
+  x: number;
+  y: number;
+  rot: number;
+  alpha: number;
+  scale: number;
+  isBoss: boolean;
+}
+
+/**
+ * Renders stylized hand-inked samurai cinema finishing-blow debris:
+ * tumbling cracked mask/helm, armored arm/leg silhouettes, pauldron, and broken scimitar.
+ */
+export function drawSeverShard(ctx: CanvasRenderingContext2D, sh: SeverShardRender): void {
+  ctx.save();
+  ctx.translate(sh.x, sh.y);
+  ctx.rotate(sh.rot);
+  ctx.scale(sh.scale, sh.scale);
+  ctx.globalAlpha = Math.max(0, Math.min(1, sh.alpha));
+
+  ctx.strokeStyle = '#120d10';
+  ctx.lineWidth = 1.8;
+
+  if (sh.kind === 'helm') {
+    // Cracked Ash Legion horned mask / helmet spinning with crimson ribbon
+    ctx.fillStyle = sh.isBoss ? '#3b1820' : '#2a2c34';
+    ctx.beginPath();
+    ctx.moveTo(-12, -14);
+    ctx.quadraticCurveTo(0, -22, 13, -12);
+    ctx.lineTo(14, 8);
+    ctx.lineTo(4, 15);
+    ctx.lineTo(-10, 12);
+    ctx.lineTo(-13, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Cracked eye slits glowing ember orange
+    ctx.fillStyle = '#ff6b35';
+    ctx.fillRect(-7, -3, 5, 2.5);
+    ctx.fillRect(2, -3, 5, 2.5);
+    // Tattered crimson crest ribbon
+    ctx.fillStyle = '#9e231e';
+    ctx.beginPath();
+    ctx.moveTo(-2, -18);
+    ctx.quadraticCurveTo(-14, -28, -22, -22);
+    ctx.lineTo(-10, -14);
+    ctx.closePath();
+    ctx.fill();
+  } else if (sh.kind === 'arm') {
+    // Stylized armored forearm & bracer silhouette
+    ctx.fillStyle = '#25262e';
+    ctx.beginPath();
+    ctx.roundRect(-16, -6, 32, 12, 5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#5a2320';
+    ctx.fillRect(-16, -5, 6, 10);
+    ctx.fillStyle = '#b9893d';
+    ctx.fillRect(2, -6, 4, 12);
+  } else if (sh.kind === 'leg') {
+    // Stylized greave / shin armor piece
+    ctx.fillStyle = '#20222a';
+    ctx.beginPath();
+    ctx.moveTo(-18, -5);
+    ctx.lineTo(14, -7);
+    ctx.lineTo(18, 6);
+    ctx.lineTo(-14, 7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#8b2620';
+    ctx.fillRect(-18, -5, 5, 11);
+  } else if (sh.kind === 'blade') {
+    // Broken curved scimitar shard glinting steel
+    ctx.fillStyle = '#c8d2dc';
+    ctx.beginPath();
+    ctx.moveTo(-20, 4);
+    ctx.quadraticCurveTo(0, -6, 22, -2);
+    ctx.lineTo(14, 5);
+    ctx.quadraticCurveTo(-4, 4, -18, 7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#d8a449';
+    ctx.fillRect(-14, 1, 4, 7);
+  } else {
+    // Pauldron armor plate
+    ctx.fillStyle = sh.isBoss ? '#6c2420' : '#323640';
+    ctx.beginPath();
+    ctx.arc(0, 0, 12, Math.PI, 0);
+    ctx.lineTo(10, 8);
+    ctx.lineTo(-10, 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+}

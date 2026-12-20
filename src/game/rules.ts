@@ -338,13 +338,13 @@ export function detectIsMobileDevice(params: {
 export type SwipeGesture = 'jump' | 'crouch' | 'dash-left' | 'dash-right' | null;
 
 export function classifySwipeGesture(dx: number, dy: number, durationMs: number): SwipeGesture {
-  if (durationMs > 520) return null;
+  if (durationMs > 560) return null;
   const dist = Math.hypot(dx, dy);
-  if (dist < 46) return null;
-  if (Math.abs(dy) >= Math.abs(dx) * 1.15) {
+  if (dist < 38) return null;
+  if (Math.abs(dy) >= Math.abs(dx) * 1.1) {
     return dy < 0 ? 'jump' : 'crouch';
   }
-  if (Math.abs(dx) >= Math.abs(dy) * 1.15) {
+  if (Math.abs(dx) >= Math.abs(dy) * 1.1) {
     return dx < 0 ? 'dash-left' : 'dash-right';
   }
   return null;
@@ -358,7 +358,7 @@ export function detectCircleGesture(
   points: { x: number; y: number }[],
   screenWidth: number
 ): 'left' | 'right' | null {
-  if (points.length < 10) return null;
+  if (points.length < 8) return null;
   let minX = Infinity;
   let maxX = -Infinity;
   let minY = Infinity;
@@ -372,9 +372,9 @@ export function detectCircleGesture(
   const w = maxX - minX;
   const h = maxY - minY;
   const avgDiam = (w + h) * 0.5;
-  if (avgDiam < 42 || avgDiam > 360) return null;
+  if (avgDiam < 34 || avgDiam > 320) return null;
   const aspect = w / Math.max(1, h);
-  if (aspect < 0.48 || aspect > 2.1) return null;
+  if (aspect < 0.42 || aspect > 2.35) return null;
 
   const cx = (minX + maxX) * 0.5;
   const cy = (minY + maxY) * 0.5;
@@ -392,9 +392,9 @@ export function detectCircleGesture(
     totalAngle += da;
   }
 
-  // Require >= ~230° continuous circular sweep and reasonable perimeter path
-  if (Math.abs(totalAngle) < Math.PI * 1.28) return null;
-  if (totalPath < avgDiam * 2.1) return null;
+  // Require >= ~205° continuous circular sweep so quick thumb circles feel effortless
+  if (Math.abs(totalAngle) < Math.PI * 1.14) return null;
+  if (totalPath < avgDiam * 1.85) return null;
   return cx >= screenWidth * 0.5 ? 'right' : 'left';
 }
 
@@ -415,5 +415,118 @@ export function checkFireHazardHit(params: {
 export function computeHoldProgress(elapsedMs: number, requiredMs: number): number {
   if (requiredMs <= 0) return 1;
   return Math.max(0, Math.min(1, elapsedMs / requiredMs));
+}
+
+export const LOGICAL_VIEW_HEIGHT = 680;
+
+/**
+ * Computes uniform canvas scale so the full vertical Persepolis scene fits cleanly
+ * on short landscape phone viewports (e.g. 844x390) as well as tablets/desktops.
+ */
+export function computeViewportScale(viewportHeight: number): number {
+  if (!Number.isFinite(viewportHeight) || viewportHeight <= 0) return 1;
+  return Math.max(0.38, Math.min(1.35, viewportHeight / LOGICAL_VIEW_HEIGHT));
+}
+
+export function computeLogicalWidth(viewportWidth: number, viewportHeight: number): number {
+  const scale = computeViewportScale(viewportHeight);
+  return Math.max(600, viewportWidth / scale);
+}
+
+/**
+ * Smart mobile movement analog ramp: light hold walks steadily, sliding finger
+ * outward gently boosts to full sprint speed.
+ */
+export function computeTouchMoveSpeedMultiplier(dragDistPx: number): number {
+  if (!Number.isFinite(dragDistPx) || dragDistPx <= 14) return 0.92;
+  const t = Math.min(1, (dragDistPx - 14) / 68);
+  return Number((0.92 + t * 0.36).toFixed(3));
+}
+
+export interface ShardImpulse {
+  kind: 'helm' | 'arm' | 'leg' | 'blade' | 'pauldron';
+  vx: number;
+  vy: number;
+  vRot: number;
+}
+
+/**
+ * Deterministic impulse layout for stylized finishing-blow armor/silhouette pieces.
+ */
+export function computeSeverShardImpulses(strikeDir: 1 | -1, heavy: boolean): ShardImpulse[] {
+  const boost = heavy ? 1.28 : 1;
+  return [
+    { kind: 'helm', vx: strikeDir * 215 * boost, vy: -490 * boost, vRot: strikeDir * 12.2 },
+    { kind: 'arm', vx: strikeDir * 315 * boost, vy: -335 * boost, vRot: -strikeDir * 10.6 },
+    { kind: 'leg', vx: -strikeDir * 155 * boost, vy: -265 * boost, vRot: strikeDir * 8.9 },
+    { kind: 'blade', vx: strikeDir * 380 * boost, vy: -420 * boost, vRot: strikeDir * 16.0 },
+    { kind: 'pauldron', vx: -strikeDir * 110 * boost, vy: -365 * boost, vRot: -strikeDir * 11.2 },
+  ];
+}
+
+export interface KoHalvesTransform {
+  upperX: number;
+  upperY: number;
+  upperRot: number;
+  lowerX: number;
+  lowerY: number;
+  lowerScaleY: number;
+  lowerRot: number;
+  seamGlow: number;
+  alpha: number;
+  dissolve: number;
+}
+
+/**
+ * Pure two-piece samurai cinema KO motion:
+ * - Beat 1 (0.00..0.14s): dramatic freeze-slide split with glowing cut seam
+ * - Beat 2 (0.14..0.52s): upper torso slides cleanly diagonally off & arcs back while lower drops to knees
+ * - Beat 3 (0.52..duration): both dissolve smoothly into ink/ember ash
+ */
+export function computeKoHalvesTransform(
+  animTime: number,
+  strikeDir: 1 | -1,
+  isBoss: boolean
+): KoHalvesTransform {
+  const t = Math.max(0, animTime);
+  const duration = isBoss ? 1.55 : 1.05;
+  const slideStart = 0.04;
+  const slideT = Math.max(0, Math.min(1, (t - slideStart) / (isBoss ? 0.56 : 0.42)));
+  const easeOut = 1 - Math.pow(1 - slideT, 2.4);
+  const fallT = Math.max(0, Math.min(1, (t - 0.18) / (isBoss ? 0.62 : 0.46)));
+  const fallEase = fallT * fallT;
+
+  const upperX = strikeDir * easeOut * (isBoss ? 78 : 56);
+  const upperY = -easeOut * (isBoss ? 24 : 18) + fallEase * (isBoss ? 86 : 64);
+  const upperRot = strikeDir * (easeOut * 0.42 + fallEase * 0.96);
+
+  const lowerX = -strikeDir * easeOut * 12;
+  const lowerY = fallEase * (isBoss ? 22 : 16);
+  const lowerScaleY = Math.max(0.42, 1 - fallEase * 0.46);
+  const lowerRot = -strikeDir * fallEase * 0.36;
+
+  const seamGlow = t < 0.06 ? 1 : Math.max(0, 1 - (t - 0.06) / (isBoss ? 0.48 : 0.32));
+  const fadeStart = duration * 0.46;
+  const dissolve = Math.max(0, Math.min(1, (t - fadeStart) / (duration - fadeStart)));
+  const alpha = Math.max(0, 1 - dissolve * dissolve);
+
+  return {
+    upperX,
+    upperY,
+    upperRot,
+    lowerX,
+    lowerY,
+    lowerScaleY,
+    lowerRot,
+    seamGlow,
+    alpha,
+    dissolve,
+  };
+}
+
+export function computeKillSlowMo(isBoss: boolean, isHeavy: boolean, isStealth: boolean): number {
+  if (isBoss) return 0.55;
+  if (isHeavy || isStealth) return 0.24;
+  return 0.1;
 }
 

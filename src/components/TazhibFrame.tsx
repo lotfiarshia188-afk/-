@@ -16,13 +16,13 @@ interface TazhibFrameProps {
  */
 export function TazhibFrame({
   children,
-  maxWidthClass = 'max-w-[440px]',
+  maxWidthClass = 'max-w-[340px] sm:max-w-[420px]',
   aspectClass = 'aspect-[3/4]',
   className = '',
 }: TazhibFrameProps) {
   return (
     <div
-      className={`relative w-full ${maxWidthClass} ${aspectClass} max-h-[90dvh] overflow-hidden rounded-xl shadow-[0_28px_64px_rgba(4,8,14,0.92)] ${className}`}
+      className={`relative w-full ${maxWidthClass} ${aspectClass} max-h-[88dvh] overflow-hidden rounded-xl shadow-[0_28px_64px_rgba(4,8,14,0.92)] ${className}`}
     >
       <img
         src={GAME_ASSETS.persianMenuFrameOrnate}

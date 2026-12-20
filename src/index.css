@@ -144,6 +144,122 @@
   border-radius: 999px;
 }
 
+@keyframes titleKenBurns {
+  0% {
+    transform: scale(1.03) translate3d(0%, 0%, 0);
+  }
+  50% {
+    transform: scale(1.08) translate3d(-1.4%, -0.9%, 0);
+  }
+  100% {
+    transform: scale(1.03) translate3d(0%, 0%, 0);
+  }
+}
+
+@keyframes samuraiBreathe {
+  0%, 100% {
+    transform: translateY(0px) scale(1);
+    opacity: 0.42;
+  }
+  50% {
+    transform: translateY(-5px) scale(1.06);
+    opacity: 0.72;
+  }
+}
+
+@keyframes emberDrift {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.8);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.9;
+  }
+  82% {
+    opacity: 0.6;
+  }
+  100% {
+    transform: translate3d(-90px, -210px, 0) scale(1.25);
+    opacity: 0;
+  }
+}
+
+@keyframes cutscenePan {
+  0% {
+    transform: scale(1.05) translate3d(-2.2%, -0.6%, 0);
+  }
+  100% {
+    transform: scale(1.13) translate3d(2.2%, 0.6%, 0);
+  }
+}
+
+@keyframes rotatePhone {
+  0%, 20% {
+    transform: rotate(0deg);
+  }
+  55%, 80% {
+    transform: rotate(90deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+.animate-title-kenburns {
+  animation: titleKenBurns 18s ease-in-out infinite;
+}
+
+.animate-samurai-glow {
+  animation: samuraiBreathe 4.2s ease-in-out infinite;
+}
+
+.animate-ember-drift {
+  animation: emberDrift linear infinite;
+}
+
+.animate-cutscene-pan {
+  animation: cutscenePan 9s ease-in-out infinite alternate;
+}
+
+@keyframes shamsaSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes btnShimmer {
+  0% {
+    transform: translateX(-180%) skewX(-22deg);
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  60% {
+    transform: translateX(520%) skewX(-22deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(520%) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+.animate-rotate-phone {
+  animation: rotatePhone 2.4s ease-in-out infinite;
+}
+
+.animate-shamsa-spin {
+  animation: shamsaSpin 24s linear infinite;
+}
+
+.animate-btn-shimmer {
+  animation: btnShimmer 3.6s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

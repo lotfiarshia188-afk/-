@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   classifySwipeGesture,
   computeHoldProgress,
+  computeTouchMoveSpeedMultiplier,
   detectCircleGesture,
 } from '../game/rules';
 
@@ -16,6 +17,7 @@ interface InteractTarget {
 interface GestureOverlayProps {
   active: boolean;
   onMove: (dir: 'left' | 'right', active: boolean) => void;
+  onMoveSpeed?: (mult: number) => void;
   onJump: () => void;
   onDashDir: (dir: -1 | 1) => void;
   onToggleCrouch: () => void;
@@ -25,20 +27,21 @@ interface GestureOverlayProps {
   onInteractId: (id: string) => void;
 }
 
-const HOLD_REQUIRED_MS = 650;
+// Faster, snappier hold-to-interact timing on mobile landscape
+const HOLD_REQUIRED_MS = 420;
 
 /**
- * Full-screen gesture controller for mobile / touch devices (no cluttered buttons):
- * - Hold left / right half -> run left / right
- * - Swipe up -> jump | Swipe down -> toggle crouch-walk stealth
- * - Swipe left / right -> dash left / right
- * - Tap on an enemy -> strike/lunge toward them
- * - Draw a circle on right/left half -> throw pebble right/left
- * - Hold finger on an interactable -> radial circle fills; release empties; 100% interacts!
+ * Smart buttonless mobile gesture controller:
+ * - Hold left/right half -> walk smoothly; drag slightly outward -> seamless sprint boost!
+ * - Swipe up -> jump | Swipe down -> toggle crouch stealth | Swipe left/right -> dash
+ * - Tap enemy -> automatic facing lunge slash
+ * - Draw a circle on left/right half -> throw pebble that direction
+ * - Hold directly on an interactable -> compact sleek radial progress ring fills smoothly!
  */
 export function GestureOverlay({
   active,
   onMove,
+  onMoveSpeed,
   onJump,
   onDashDir,
   onToggleCrouch,
@@ -53,6 +56,7 @@ export function GestureOverlay({
     label: string;
     progress: number;
   } | null>(null);
+  const [moveAnchor, setMoveAnchor] = useState<{ x: number; y: number; side: 'left' | 'right'; boost: boolean } | null>(null);
   const [trail, setTrail] = useState<{ x: number; y: number }[]>([]);
   const [ripple, setRipple] = useState<{ x: number; y: number; color: string; id: number } | null>(null);
 
@@ -77,7 +81,7 @@ export function GestureOverlay({
     setRipple({ x, y, color, id });
     window.setTimeout(() => {
       setRipple((r) => (r && r.id === id ? null : r));
-    }, 360);
+    }, 300);
   };
 
   useEffect(() => {
@@ -106,8 +110,7 @@ export function GestureOverlay({
           drainRef.current = null;
         }
       } else if (drainRef.current) {
-        // Smoothly empty circle when finger released early
-        const next = Math.max(0, drainRef.current.progress - 0.085);
+        const next = Math.max(0, drainRef.current.progress - 0.11);
         if (next <= 0.01) {
           drainRef.current = null;
           setHoldRing(null);
@@ -124,16 +127,17 @@ export function GestureOverlay({
     };
   }, [onInteractId]);
 
-  // Clear movement if deactivated
   useEffect(() => {
     if (!active) {
       onMove('left', false);
       onMove('right', false);
+      onMoveSpeed?.(1);
       ptrRef.current = null;
       setHoldRing(null);
+      setMoveAnchor(null);
       setTrail([]);
     }
-  }, [active, onMove]);
+  }, [active, onMove, onMoveSpeed]);
 
   if (!active) return null;
 
@@ -142,10 +146,11 @@ export function GestureOverlay({
     if (p?.moveTimer) window.clearTimeout(p.moveTimer);
     onMove('left', false);
     onMove('right', false);
+    onMoveSpeed?.(1);
+    setMoveAnchor(null);
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    // Only handle primary touch/pointer
     if (ptrRef.current !== null) return;
     e.currentTarget.setPointerCapture?.(e.pointerId);
     const x = e.clientX;
@@ -167,14 +172,15 @@ export function GestureOverlay({
       didSwipe: false,
     };
 
-    // Start running if holding left/right half (skip if holding directly on an interactable)
     if (!holdTarget) {
       state.moveTimer = window.setTimeout(() => {
         if (ptrRef.current && ptrRef.current.id === e.pointerId && !ptrRef.current.didSwipe) {
           ptrRef.current.movingSide = half;
           onMove(half, true);
+          onMoveSpeed?.(0.92);
+          setMoveAnchor({ x, y, side: half, boost: false });
         }
-      }, 130);
+      }, 95);
     }
 
     ptrRef.current = state;
@@ -188,17 +194,30 @@ export function GestureOverlay({
     const y = e.clientY;
     const distFromStart = Math.hypot(x - p.startX, y - p.startY);
 
-    // Cancel hold-to-interact if finger slides off the object
-    if (p.holdTarget && distFromStart > 56) {
+    if (p.holdTarget && distFromStart > 48) {
       p.holdTarget = null;
     }
 
     p.points.push({ x, y });
-    if (p.points.length > 48) p.points.shift();
+    if (p.points.length > 42) p.points.shift();
     setTrail([...p.points]);
 
-    // If finger drags away noticeably, cancel pending hold-run timer so swipe/circle is clean
-    if (distFromStart > 28 && p.moveTimer && !p.movingSide) {
+    // Smart analog walking: once running, dragging slightly outward smoothly boosts to sprint!
+    if (p.movingSide) {
+      const horiz = x - p.startX;
+      const mult = computeTouchMoveSpeedMultiplier(Math.abs(horiz));
+      onMoveSpeed?.(mult);
+      // Seamlessly flip walk direction if thumb glides past the anchor point by > 36px
+      if (Math.abs(horiz) > 36) {
+        const nextSide: 'left' | 'right' = horiz > 0 ? 'right' : 'left';
+        if (nextSide !== p.movingSide) {
+          onMove(p.movingSide, false);
+          onMove(nextSide, true);
+          p.movingSide = nextSide;
+        }
+      }
+      setMoveAnchor({ x: p.startX, y: p.startY, side: p.movingSide, boost: mult > 1.08 });
+    } else if (distFromStart > 26 && p.moveTimer) {
       window.clearTimeout(p.moveTimer);
       p.moveTimer = null;
     }
@@ -211,19 +230,18 @@ export function GestureOverlay({
     const dy = e.clientY - p.startY;
     const dur = performance.now() - p.startTime;
     const dist = Math.hypot(dx, dy);
+    const wasMoving = p.movingSide !== null;
 
     stopMove();
 
     if (!p.holdFired) {
-      // 1. Check circle gesture -> throw pebble left/right!
       const circleSide = detectCircleGesture(p.points, window.innerWidth);
       if (circleSide) {
         onPebbleDir(circleSide === 'right' ? 1 : -1);
         flashRipple(e.clientX, e.clientY, '#ecc06d');
       } else {
-        // 2. Check directional swipe (up=jump, down=crouch, left/right=dash)
         const swipe = classifySwipeGesture(dx, dy, dur);
-        if (swipe) {
+        if (swipe && (!wasMoving || swipe === 'jump' || swipe === 'crouch')) {
           p.didSwipe = true;
           if (swipe === 'jump') {
             onJump();
@@ -239,7 +257,6 @@ export function GestureOverlay({
             flashRipple(e.clientX, e.clientY, '#5dd6cc');
           }
         } else if (dist < 28 && dur < 320) {
-          // 3. Quick tap directly on an enemy -> strike / lunge!
           const hitEnemy = onTapAttackAtClient(e.clientX, e.clientY);
           if (hitEnemy) {
             flashRipple(e.clientX, e.clientY, '#ff8e52');
@@ -252,12 +269,14 @@ export function GestureOverlay({
     setTrail([]);
   };
 
-  const radius = 34;
+  // Compact, refined radial interaction ring (~54px outer box instead of oversized 84px!)
+  const radius = 20;
   const circumference = 2 * Math.PI * radius;
 
   return (
     <div
       className="fixed inset-0 z-10 touch-none select-none"
+      data-testid="gesture-overlay"
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
@@ -265,12 +284,12 @@ export function GestureOverlay({
       aria-label="Mobile touch gesture surface"
     >
       {/* Subtle finger swipe/circle trail */}
-      {trail.length > 2 && (
+      {trail.length > 2 && !moveAnchor && (
         <svg className="pointer-events-none fixed inset-0 h-full w-full">
           <polyline
             fill="none"
-            stroke="rgba(236, 192, 109, 0.55)"
-            strokeWidth="3"
+            stroke="rgba(236, 192, 109, 0.52)"
+            strokeWidth="2.4"
             strokeLinecap="round"
             strokeLinejoin="round"
             points={trail.map((pt) => `${pt.x},${pt.y}`).join(' ')}
@@ -278,43 +297,67 @@ export function GestureOverlay({
         </svg>
       )}
 
+      {/* Subtle minimalist directional anchor ring while holding to run */}
+      {moveAnchor && (
+        <div
+          className="pointer-events-none fixed flex h-10 w-10 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border transition-transform"
+          style={{
+            left: moveAnchor.x,
+            top: moveAnchor.y,
+            borderColor: moveAnchor.boost ? 'rgba(93,214,204,0.85)' : 'rgba(236,192,109,0.55)',
+            backgroundColor: 'rgba(10,20,34,0.22)',
+            transform: `translate(-50%, -50%) scale(${moveAnchor.boost ? 1.18 : 1})`,
+          }}
+        >
+          <span className="text-[11px] font-bold text-[#f7ecd7]/85">
+            {moveAnchor.side === 'right' ? '›' : '‹'}
+          </span>
+        </div>
+      )}
+
       {/* Ephemeral gesture feedback ripple */}
       {ripple && (
         <div
-          className="pointer-events-none fixed h-14 w-14 -translate-x-1/2 -translate-y-1/2 animate-ping rounded-full border-2"
+          className="pointer-events-none fixed h-10 w-10 -translate-x-1/2 -translate-y-1/2 animate-ping rounded-full border-2"
           style={{ left: ripple.x, top: ripple.y, borderColor: ripple.color }}
         />
       )}
 
-      {/* Hold-to-Interact Radial Progress Circle */}
+      {/* Compact sleek Hold-to-Interact Radial Progress Circle */}
       {holdRing && (
         <div
-          className="pointer-events-none fixed -translate-x-1/2 -translate-y-1/2 flex flex-col items-center"
+          className="pointer-events-none fixed flex -translate-x-1/2 -translate-y-1/2 flex-col items-center"
           style={{ left: holdRing.x, top: holdRing.y }}
+          data-testid="interact-ring"
         >
-          <svg width="84" height="84" viewBox="0 0 84 84" className="drop-shadow-[0_0_12px_rgba(93,214,204,0.65)]">
+          <svg
+            width="54"
+            height="54"
+            viewBox="0 0 54 54"
+            className="drop-shadow-[0_0_8px_rgba(93,214,204,0.65)]"
+          >
             <circle
-              cx="42"
-              cy="42"
+              cx="27"
+              cy="27"
               r={radius}
-              fill="rgba(8, 18, 30, 0.52)"
-              stroke="rgba(236, 192, 109, 0.3)"
-              strokeWidth="5"
+              fill="rgba(8, 18, 30, 0.56)"
+              stroke="rgba(236, 192, 109, 0.34)"
+              strokeWidth="3.8"
             />
             <circle
-              cx="42"
-              cy="42"
+              cx="27"
+              cy="27"
               r={radius}
               fill="none"
-              stroke={holdRing.progress >= 0.9 ? '#5dd6cc' : '#ecc06d'}
-              strokeWidth="5"
+              stroke={holdRing.progress >= 0.88 ? '#5dd6cc' : '#ecc06d'}
+              strokeWidth="3.8"
               strokeLinecap="round"
               strokeDasharray={circumference}
               strokeDashoffset={circumference * (1 - holdRing.progress)}
-              transform="rotate(-90 42 42)"
+              transform="rotate(-90 27 27)"
             />
           </svg>
-          <span className="mt-1 rounded bg-[#0c1a2a]/85 px-2 py-0.5 text-[11px] font-bold text-[#f7ecd7] whitespace-nowrap">
+          <span className="mt-0.5 whitespace-nowrap rounded bg-[#0c1a2a]/85 px-1.5 py-0.5 text-[10px] font-bold text-[#f7ecd7]">
             {holdRing.label}
           </span>
         </div>

@@ -73,35 +73,35 @@ export function StatusModal({
       aria-label={heading}
     >
       <TazhibFrame maxWidthClass="max-w-[440px]">
-        <div className="my-auto flex flex-col py-1 text-center">
-          <h2 className="font-display text-shadow-epic text-xl font-bold leading-snug text-[#f2ca78] sm:text-2xl">
+        <div className="my-auto flex flex-col py-0.5 text-center">
+          <h2 className="font-display text-shadow-epic text-lg font-bold leading-snug text-[#f2ca78] sm:text-xl">
             {heading}
           </h2>
-          <p className="mt-1.5 text-[11px] leading-5 text-[#e4d5b9]/90 sm:text-xs">{sub}</p>
+          <p className="mt-1 text-[10px] leading-4 text-[#e4d5b9]/90 sm:text-[11px]">{sub}</p>
 
-          <div className="mt-3 grid grid-cols-3 gap-1.5 border-y border-[#d8a449]/35 py-2.5 sm:mt-4 sm:py-3">
+          <div className="mt-2 grid grid-cols-3 gap-1 border-y border-[#d8a449]/35 py-1.5">
             <div>
-              <p className="font-num text-base font-bold text-[#f7eedc] sm:text-lg">{stats.score}</p>
-              <p className="text-[10px] text-[#cbb896]">{s.scoreLabel}</p>
+              <p className="font-num text-sm font-bold text-[#f7eedc] sm:text-base">{stats.score}</p>
+              <p className="text-[9px] text-[#cbb896]">{s.scoreLabel}</p>
             </div>
             <div>
-              <p className="font-num text-base font-bold text-[#5dd6cc] sm:text-lg">{stats.parries}</p>
-              <p className="text-[10px] text-[#cbb896]">{s.parryLabel}</p>
+              <p className="font-num text-sm font-bold text-[#5dd6cc] sm:text-base">{stats.parries}</p>
+              <p className="text-[9px] text-[#cbb896]">{s.parryLabel}</p>
             </div>
             <div>
-              <p className="font-num text-base font-bold text-[#ecc06d] sm:text-lg">
+              <p className="font-num text-sm font-bold text-[#ecc06d] sm:text-base">
                 {formatTime(stats.elapsedSec)}
               </p>
-              <p className="text-[10px] text-[#cbb896]">{s.timeLabel}</p>
+              <p className="text-[9px] text-[#cbb896]">{s.timeLabel}</p>
             </div>
           </div>
 
-          <div className="mt-3.5 flex flex-col gap-2 sm:mt-4">
+          <div className="mt-2 flex flex-col gap-1.5">
             {kind === 'paused' && onResume && (
               <button
                 type="button"
                 onClick={onResume}
-                className="btn-primary-persian w-full cursor-pointer rounded-md px-3 py-2.5 text-xs font-bold sm:text-sm"
+                className="btn-primary-persian w-full cursor-pointer rounded-md px-3 py-1.5 text-xs font-bold"
               >
                 {s.resumeBtn}
               </button>
@@ -111,7 +111,7 @@ export function StatusModal({
                 type="button"
                 data-start="true"
                 onClick={onNextChapter}
-                className="btn-primary-persian w-full cursor-pointer rounded-md px-3 py-2.5 text-xs font-bold sm:text-sm"
+                className="btn-primary-persian w-full cursor-pointer rounded-md px-3 py-1.5 text-xs font-bold"
               >
                 {s.nextChapterBtn}
               </button>
@@ -121,7 +121,7 @@ export function StatusModal({
                 type="button"
                 data-start="true"
                 onClick={onRestart}
-                className="btn-primary-persian w-full cursor-pointer rounded-md px-3 py-2.5 text-xs font-bold sm:text-sm"
+                className="btn-primary-persian w-full cursor-pointer rounded-md px-3 py-1.5 text-xs font-bold"
               >
                 {kind === 'victory' ? s.restartEpicBtn : s.tryAgainBtn}
               </button>
@@ -130,32 +130,32 @@ export function StatusModal({
               <button
                 type="button"
                 onClick={onRestart}
-                className="btn-secondary-persian w-full cursor-pointer rounded-md px-3 py-2 text-xs font-semibold"
+                className="btn-secondary-persian w-full cursor-pointer rounded-md px-3 py-1.5 text-[11px] font-semibold"
               >
                 {s.restartStageBtn}
               </button>
             )}
-            <div className="grid grid-cols-2 gap-1.5">
+            <div className="grid grid-cols-2 gap-1">
               <button
                 type="button"
                 onClick={onOpenCodex}
-                className="btn-secondary-persian cursor-pointer rounded-md px-2 py-2 text-[11px] font-semibold leading-tight"
+                className="btn-secondary-persian cursor-pointer rounded-md px-1.5 py-1.5 text-[10px] font-semibold leading-tight"
               >
                 {s.upgradesCodexBtn}
               </button>
               <button
                 type="button"
                 onClick={onOpenSettings}
-                className="btn-secondary-persian flex cursor-pointer items-center justify-center gap-1 rounded-md px-2 py-2 text-[11px] font-semibold leading-tight"
+                className="btn-secondary-persian flex cursor-pointer items-center justify-center gap-1 rounded-md px-1.5 py-1.5 text-[10px] font-semibold leading-tight"
               >
-                <Settings className="h-3.5 w-3.5 shrink-0" />
+                <Settings className="h-3 w-3 shrink-0" />
                 <span>{s.settingsBtn}</span>
               </button>
             </div>
             <button
               type="button"
               onClick={onTitle}
-              className="cursor-pointer py-1 text-[11px] text-[#cbb896]/90 hover:text-[#f7eedc]"
+              className="cursor-pointer py-0.5 text-[10px] text-[#cbb896]/90 hover:text-[#f7eedc]"
             >
               {s.backToTitleBtn}
             </button>

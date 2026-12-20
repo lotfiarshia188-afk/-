@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { GAME_ASSETS } from '../game/assets';
+import { GAME_ASSETS, type BackdropKey } from '../game/assets';
 import {
   SPEAKER_NAMES_I18N,
   UI_STRINGS,
@@ -8,9 +8,12 @@ import {
 } from '../game/i18n';
 import type { DialogueChoice, DialogueLine, Language, SpeakerId } from '../game/types';
 import { CharacterPortrait } from './CharacterPortrait';
+import { CinematicCutscene } from './CinematicCutscene';
 
 interface DialogueOverlayProps {
   language: Language;
+  backdrop: BackdropKey;
+  chapterTitle: string;
   lines: DialogueLine[];
   onChoiceSelected: (choice: DialogueChoice) => void;
   onComplete: () => void;
@@ -18,6 +21,8 @@ interface DialogueOverlayProps {
 
 export function DialogueOverlay({
   language,
+  backdrop,
+  chapterTitle,
   lines,
   onChoiceSelected,
   onComplete,
@@ -93,9 +98,29 @@ export function DialogueOverlay({
 
   if (!line) return null;
 
+  // Replace plain text narrator boxes with a full-bleed watchable animated cutscene!
+  if (!choiceResponse && activeSpeaker === 'narrator') {
+    return (
+      <CinematicCutscene
+        language={language}
+        backdrop={backdrop}
+        chapterTitle={chapterTitle}
+        line={line}
+        onNext={() => {
+          if (idx < lines.length - 1) {
+            setIdx((i) => i + 1);
+          } else {
+            onComplete();
+          }
+        }}
+        onSkip={onComplete}
+      />
+    );
+  }
+
   return (
     <div
-      className="fixed inset-x-0 bottom-0 z-30 flex justify-center p-2 sm:p-5"
+      className="fixed inset-x-0 bottom-0 z-30 flex justify-center p-2 sm:p-4"
       dir={isEn ? 'ltr' : 'rtl'}
     >
       <div className="relative w-full max-w-4xl overflow-hidden rounded-xl shadow-[0_24px_56px_rgba(4,8,14,0.88)]">
@@ -107,10 +132,10 @@ export function DialogueOverlay({
           className="pointer-events-none absolute inset-0 h-full w-full object-fill"
         />
 
-        <div className="relative z-10 flex max-h-[46dvh] items-center gap-3 overflow-y-auto px-[16%] py-[22%] sm:gap-4 sm:px-[16.5%] sm:py-[72px] [scrollbar-width:thin]">
+        <div className="relative z-10 flex max-h-[42dvh] items-center gap-3 overflow-y-auto px-[15%] py-[24px] sm:gap-4 sm:px-[16.5%] sm:py-[48px] [scrollbar-width:thin]">
           <CharacterPortrait
             speaker={activeSpeaker}
-            className="hidden h-20 w-20 shrink-0 sm:block sm:h-24 sm:w-24"
+            className="hidden h-16 w-16 shrink-0 sm:block sm:h-20 sm:w-20"
           />
 
           <div className="min-w-0 flex-1">
@@ -118,7 +143,7 @@ export function DialogueOverlay({
               <div className="flex min-w-0 items-center gap-2">
                 <CharacterPortrait
                   speaker={activeSpeaker}
-                  className="h-10 w-10 shrink-0 sm:hidden"
+                  className="h-9 w-9 shrink-0 sm:hidden"
                 />
                 <div className="min-w-0">
                   <h3 className="truncate font-display text-shadow-epic text-base font-bold text-[#f2ca78] sm:text-xl">

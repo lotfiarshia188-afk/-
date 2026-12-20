@@ -37,7 +37,7 @@ export function SettingsModal({
       aria-modal="true"
       aria-label={s.settingsTitle}
     >
-      <TazhibFrame maxWidthClass="max-w-[440px]">
+      <TazhibFrame maxWidthClass="max-w-[310px] sm:max-w-[420px]">
         <div className="my-auto flex flex-col py-1">
           <div className="flex items-center justify-between border-b border-[#d8a449]/35 pb-2.5">
             <h2 className="font-display text-xl font-bold text-[#f2ca78] sm:text-2xl">

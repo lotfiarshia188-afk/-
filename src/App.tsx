@@ -4,6 +4,7 @@ import { DialogueOverlay } from './components/DialogueOverlay';
 import { GameHud } from './components/GameHud';
 import { GestureOverlay } from './components/GestureOverlay';
 import { PuzzleModal } from './components/PuzzleModal';
+import { RotatePortraitOverlay } from './components/RotatePortraitOverlay';
 import { SettingsModal, type TouchMode } from './components/SettingsModal';
 import { StatusModal } from './components/StatusModal';
 import { TitleScreen } from './components/TitleScreen';
@@ -37,7 +38,8 @@ function loadTouchMode(): TouchMode {
   } catch {
     // Ignore storage read errors
   }
-  return 'auto';
+  // Mobile-first build: smart touch gestures enabled by default!
+  return 'always';
 }
 
 function loadSave(): { save: SaveData; exists: boolean } {
@@ -133,6 +135,10 @@ export default function App() {
       : false
   );
 
+  const [isPortrait, setIsPortrait] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerHeight > window.innerWidth : false
+  );
+
   useEffect(() => {
     const mq = window.matchMedia?.('(pointer: coarse)');
     const sync = () => {
@@ -143,12 +149,15 @@ export default function App() {
           userAgent: navigator.userAgent ?? '',
         })
       );
+      setIsPortrait(window.innerHeight > window.innerWidth);
     };
     mq?.addEventListener?.('change', sync);
     window.addEventListener('resize', sync);
+    window.addEventListener('orientationchange', sync);
     return () => {
       mq?.removeEventListener?.('change', sync);
       window.removeEventListener('resize', sync);
+      window.removeEventListener('orientationchange', sync);
     };
   }, []);
 
@@ -495,10 +504,11 @@ export default function App() {
       )}
 
       {/* Full-screen buttonless mobile gesture surface */}
-      {phase === 'playing' && isMobileMode && !hud.isCutscene && (
+      {phase === 'playing' && isMobileMode && !hud.isCutscene && !isPortrait && (
         <GestureOverlay
-          active={phase === 'playing' && isMobileMode && !codexOpen && !settingsOpen}
+          active={phase === 'playing' && isMobileMode && !codexOpen && !settingsOpen && !isPortrait}
           onMove={(dir, active) => engineRef.current?.setTouchMove(dir, active)}
+          onMoveSpeed={(mult) => engineRef.current?.setTouchMoveSpeed(mult)}
           onJump={() => engineRef.current?.triggerJump()}
           onDashDir={(dir) => engineRef.current?.triggerDashDir(dir)}
           onToggleCrouch={() => engineRef.current?.toggleTouchCrouch()}
@@ -535,10 +545,12 @@ export default function App() {
         />
       )}
 
-      {/* Cinematic Persian Dialogue */}
+      {/* Visual Cinematic Cutscene (narrator) + Character Dialogue */}
       {phase === 'dialogue' && dialogueLines && (
         <DialogueOverlay
           language={save.language}
+          backdrop={CHAPTERS[hud.chapterIndex]?.zones[hud.zoneIndex]?.backdrop ?? 'persepolis'}
+          chapterTitle={hud.chapterTitle}
           lines={dialogueLines}
           onChoiceSelected={handleChoiceSelected}
           onComplete={handleDialogueComplete}
@@ -572,13 +584,26 @@ export default function App() {
           onResume={() => goPhase('playing')}
           onNextChapter={() => {
             const nextCh = Math.min(CHAPTERS.length - 1, hud.chapterIndex + 1);
+            setCodexOpen(false);
+            setSettingsOpen(false);
+            const hasIntro = Boolean(CHAPTERS[nextCh]?.zones[0]?.introDialogue?.length);
             engineRef.current?.loadZone(nextCh, 0, true);
+            if (!hasIntro) {
+              goPhase('playing');
+            }
+            canvasRef.current?.focus();
           }}
           onRestart={() => {
+            (document.activeElement as HTMLElement | null)?.blur?.();
+            setCodexOpen(false);
+            setSettingsOpen(false);
+            audioRef.current?.unlock();
             if (phase === 'victory') {
               handleStartNew();
             } else {
               engineRef.current?.restartZone();
+              goPhase('playing');
+              canvasRef.current?.focus();
             }
           }}
           onOpenCodex={() => setCodexOpen(true)}
@@ -611,6 +636,9 @@ export default function App() {
           onClose={() => setSettingsOpen(false)}
         />
       )}
+
+      {/* Mandatory Landscape Lock Guard when rotated vertically on mobile */}
+      {isPortrait && <RotatePortraitOverlay language={save.language} />}
     </div>
   );
 }

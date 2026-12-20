@@ -8,7 +8,13 @@ import {
   computeAttackDamage,
   computeComboScore,
   computeHoldProgress,
+  computeKillSlowMo,
+  computeKoHalvesTransform,
+  computeLogicalWidth,
   computeMaxHp,
+  computeSeverShardImpulses,
+  computeTouchMoveSpeedMultiplier,
+  computeViewportScale,
   createDefaultSave,
   detectCircleGesture,
   detectIsMobileDevice,
@@ -189,5 +195,46 @@ test('mobile platform detection, gestures, circle pebble throw, fire hazards, an
   assert.equal(computeHoldProgress(0, 650), 0);
   assert.equal(computeHoldProgress(325, 650), 0.5);
   assert.equal(computeHoldProgress(900, 650), 1);
+});
+
+test('landscape viewport scaling, touch sprint ramp, and finisher shard impulses', () => {
+  const mobileScale = computeViewportScale(390);
+  assert.ok(mobileScale > 0.5 && mobileScale < 0.65);
+  assert.ok(computeLogicalWidth(844, 390) > 1400);
+
+  const desktopScale = computeViewportScale(720);
+  assert.ok(desktopScale > 1.0 && desktopScale < 1.15);
+
+  assert.equal(computeTouchMoveSpeedMultiplier(0), 0.92);
+  assert.ok(computeTouchMoveSpeedMultiplier(48) > 1.05);
+  assert.equal(computeTouchMoveSpeedMultiplier(120), 1.28);
+
+  const normalShards = computeSeverShardImpulses(1, false);
+  const heavyShards = computeSeverShardImpulses(-1, true);
+  assert.equal(normalShards.length, 5);
+  assert.ok(normalShards.some((s) => s.kind === 'helm'));
+  assert.ok(normalShards.some((s) => s.kind === 'arm'));
+  assert.ok(normalShards.some((s) => s.kind === 'leg'));
+  assert.ok(Math.abs(heavyShards[0].vy) > Math.abs(normalShards[0].vy));
+});
+
+test('samurai split-apart KO transform and kill slow-motion behave deterministically', () => {
+  const k0 = computeKoHalvesTransform(0, 1, false);
+  const kMid = computeKoHalvesTransform(0.32, 1, false);
+  const kEnd = computeKoHalvesTransform(1.2, 1, false);
+
+  assert.equal(k0.seamGlow, 1);
+  assert.equal(k0.alpha, 1);
+  assert.ok(kMid.upperX > k0.upperX);
+  assert.ok(kMid.upperRot > k0.upperRot);
+  assert.ok(kMid.lowerScaleY < 1);
+  assert.equal(kEnd.alpha, 0);
+
+  const leftDir = computeKoHalvesTransform(0.3, -1, false);
+  assert.ok(leftDir.upperX < 0);
+  assert.ok(leftDir.upperRot < 0);
+
+  assert.ok(computeKillSlowMo(true, false, false) > computeKillSlowMo(false, true, false));
+  assert.ok(computeKillSlowMo(false, true, false) > computeKillSlowMo(false, false, false));
 });
 

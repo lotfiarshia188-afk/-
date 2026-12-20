@@ -7,14 +7,19 @@ import {
   translateZoneTitle,
 } from './i18n';
 import {
+  LOGICAL_VIEW_HEIGHT,
   checkFireHazardHit,
   checkStealthDetection,
   computeAttackDamage,
   computeComboScore,
   computeDashDistance,
+  computeKillSlowMo,
+  computeLogicalWidth,
   computeMaxHp,
   computeMoveSpeed,
   computeParryWindow,
+  computeSeverShardImpulses,
+  computeViewportScale,
   getEnemyStats,
   isInsideBrazierBlast,
   isPerfectParry,
@@ -32,6 +37,7 @@ import {
   drawKenji,
   drawPlatform,
   drawProp,
+  drawSeverShard,
   drawZoneGate,
   type ActorAnimState,
   type Afterimage,
@@ -74,6 +80,51 @@ interface Projectile {
   life: number;
 }
 
+interface SeverShard {
+  kind: 'helm' | 'arm' | 'leg' | 'blade' | 'pauldron';
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  rot: number;
+  vRot: number;
+  life: number;
+  maxLife: number;
+  scale: number;
+  isBoss: boolean;
+  bounces: number;
+}
+
+interface SlashRing {
+  x: number;
+  y: number;
+  r: number;
+  maxR: number;
+  life: number;
+  maxLife: number;
+  color: string;
+}
+
+interface SlashCutLine {
+  x: number;
+  y: number;
+  angle: number;
+  len: number;
+  life: number;
+  maxLife: number;
+  color: string;
+}
+
+interface InkSplatter {
+  x: number;
+  y: number;
+  rx: number;
+  ry: number;
+  life: number;
+  maxLife: number;
+  color: string;
+}
+
 interface EnemyRuntime {
   id: string;
   archetype: EnemyArchetype;
@@ -107,6 +158,8 @@ interface EnemyRuntime {
   distractTimer: number;
   bossPhase: number;
   bossPattern: number;
+  koDir?: 1 | -1;
+  koCutAngle?: number;
 }
 
 export interface EngineCallbacks {
@@ -238,6 +291,13 @@ export class GameEngine {
   private particles: Particle[] = [];
   private projectiles: Projectile[] = [];
   private enemies: EnemyRuntime[] = [];
+  private severShards: SeverShard[] = [];
+  private slashRings: SlashRing[] = [];
+  private slashLines: SlashCutLine[] = [];
+  private inkSplatters: InkSplatter[] = [];
+  private slowMoTimer = 0;
+  private deathFlash = 0;
+  private touchSpeedMult = 1;
 
   // Input
   private keysHeld = new Set<string>();
@@ -396,6 +456,13 @@ export class GameEngine {
   setTouchMove(dir: 'left' | 'right', active: boolean): void {
     if (active) this.audio.unlock();
     this.touch[dir] = active;
+    if (!active && !this.touch.left && !this.touch.right) {
+      this.touchSpeedMult = 1;
+    }
+  }
+
+  setTouchMoveSpeed(mult: number): void {
+    this.touchSpeedMult = Math.max(0.75, Math.min(1.32, mult));
   }
 
   setTouchCrouch(active: boolean): void {
@@ -469,18 +536,19 @@ export class GameEngine {
   triggerTapAttackAtClient(clientX: number, clientY: number): boolean {
     if (this.phase !== 'playing') return false;
     const rect = this.canvas.getBoundingClientRect();
-    const wx = clientX - rect.left + this.camX;
-    const wy = clientY - rect.top;
+    const scale = computeViewportScale(this.height);
+    const wx = (clientX - rect.left) / scale + this.camX;
+    const wy = (clientY - rect.top) / scale;
     const gy = this.getGroundY();
 
     for (const e of this.enemies) {
       if (e.anim === 'ko') continue;
-      const eh = e.archetype === 'boss' ? 245 : 185;
-      if (Math.abs(wx - e.x) <= 78 && wy >= gy - eh - 30 && wy <= gy + 45) {
+      const eh = e.archetype === 'boss' ? 255 : 195;
+      if (Math.abs(wx - e.x) <= 95 && wy >= gy - eh - 45 && wy <= gy + 55) {
         this.pFacing = e.x >= this.px ? 1 : -1;
-        // Helpful subtle forward lunge step toward tapped enemy if slightly out of sword reach
-        if (Math.abs(e.x - this.px) > 68 && Math.abs(e.x - this.px) < 220) {
-          this.pvx = this.pFacing * 360;
+        // Smart forward lunge step toward tapped enemy so mobile combat feels razor snappy
+        if (Math.abs(e.x - this.px) > 64 && Math.abs(e.x - this.px) < 260) {
+          this.pvx = this.pFacing * 410;
         }
         this.triggerAttack();
         return true;
@@ -501,8 +569,9 @@ export class GameEngine {
   } | null {
     if (this.phase !== 'playing') return null;
     const rect = this.canvas.getBoundingClientRect();
-    const wx = clientX - rect.left + this.camX;
-    const wy = clientY - rect.top;
+    const scale = computeViewportScale(this.height);
+    const wx = (clientX - rect.left) / scale + this.camX;
+    const wy = (clientY - rect.top) / scale;
     const gy = this.getGroundY();
     const s = UI_STRINGS[this.saveData.language];
     const lang = this.saveData.language;
@@ -515,7 +584,7 @@ export class GameEngine {
         this.usedInteractives.has(obj.id);
       if (done) continue;
       const oy = gy + (obj.yOffset ?? 0) - 86;
-      if (Math.abs(wx - obj.x) <= 84 && Math.abs(wy - oy) <= 105) {
+      if (Math.abs(wx - obj.x) <= 96 && Math.abs(wy - oy) <= 120) {
         return {
           id: obj.id,
           label:
@@ -527,8 +596,8 @@ export class GameEngine {
               ? s.interactPrompt
               : obj.label,
           kind: obj.kind,
-          screenX: obj.x - this.camX + rect.left,
-          screenY: oy + rect.top,
+          screenX: (obj.x - this.camX) * scale + rect.left,
+          screenY: oy * scale + rect.top,
         };
       }
     }
@@ -536,24 +605,24 @@ export class GameEngine {
     for (const hb of this.zone.hangingBraziers ?? []) {
       if (this.brokenBraziers.has(hb.id)) continue;
       const oy = gy - hb.height + 24;
-      if (Math.abs(wx - hb.x) <= 72 && Math.abs(wy - oy) <= 95) {
+      if (Math.abs(wx - hb.x) <= 84 && Math.abs(wy - oy) <= 110) {
         return {
           id: 'hb_' + hb.id,
           label: s.dropBrazierPrompt,
           kind: 'dropBrazier',
-          screenX: hb.x - this.camX + rect.left,
-          screenY: oy + rect.top,
+          screenX: (hb.x - this.camX) * scale + rect.left,
+          screenY: oy * scale + rect.top,
         };
       }
     }
 
-    if (Math.abs(wx - this.zone.gateX) <= 86 && Math.abs(wy - (gy - 110)) <= 130) {
+    if (Math.abs(wx - this.zone.gateX) <= 98 && Math.abs(wy - (gy - 110)) <= 145) {
       return {
         id: 'gate',
         label: lang === 'en' ? s.nextChapterBtn : this.zone.gateLabel,
         kind: 'gate',
-        screenX: this.zone.gateX - this.camX + rect.left,
-        screenY: gy - 110 + rect.top,
+        screenX: (this.zone.gateX - this.camX) * scale + rect.left,
+        screenY: (gy - 110) * scale + rect.top,
       };
     }
 
@@ -852,10 +921,28 @@ export class GameEngine {
     this.pHitFlash = 0;
     this.pInvulnTimer = 0.5;
     this.attackTimer = 0;
+    this.attackBuffer = 0;
+    this.jumpBuffer = 0;
+    this.coyoteTimer = 0;
+    this.counterWindow = 0;
     this.parryTimer = 0;
     this.dashTimer = 0;
+    this.hitstop = 0;
+    this.trauma = 0;
+    this.slowMoTimer = 0;
+    this.deathFlash = 0;
+    this.pScaleX = 1;
+    this.pScaleY = 1;
     this.combo = 0;
     this.comboStep = 1;
+    this.comboResetTimer = 0;
+    this.comboDecay = 0;
+    this.score = 0;
+    this.elapsedSec = 0;
+    this.parryCount = 0;
+    this.stealthCount = 0;
+    this.defeatedCount = 0;
+    this.damageTaken = 0;
     this.camX = 0;
     this.pendingDefeatTimer = 0;
     this.pendingVictoryTimer = 0;
@@ -883,6 +970,11 @@ export class GameEngine {
     for (const pr of this.projectiles) pr.active = false;
     this.afterimages = [];
     this.afterimageTimer = 0;
+    this.severShards = [];
+    this.slashRings = [];
+    this.slashLines = [];
+    this.inkSplatters = [];
+    this.touchSpeedMult = 1;
 
     // Spawn enemies
     this.enemies = this.zone.enemies.map((sp) => {
@@ -953,8 +1045,16 @@ export class GameEngine {
     this.rafId = requestAnimationFrame(tick);
   }
 
+  private getWorldScale(): number {
+    return computeViewportScale(this.height);
+  }
+
+  private getLogicalWidth(): number {
+    return computeLogicalWidth(this.width, this.height);
+  }
+
   private getGroundY(): number {
-    return Math.round(this.height * 0.88);
+    return Math.round(LOGICAL_VIEW_HEIGHT * 0.88);
   }
 
   private showBanner(msg: string): void {
@@ -989,12 +1089,24 @@ export class GameEngine {
       return;
     }
 
+    if (this.deathFlash > 0) {
+      this.deathFlash = Math.max(0, this.deathFlash - dt * 5.2);
+    }
+
     if (this.hitstop > 0) {
       this.hitstop -= dt;
       return;
     }
 
+    // Brief cinematic slow-motion time dilation on finishers & boss KOs
+    let simDt = dt;
+    if (this.slowMoTimer > 0) {
+      this.slowMoTimer = Math.max(0, this.slowMoTimer - dt);
+      simDt = dt * 0.36;
+    }
+
     this.elapsedSec += dt;
+    dt = simDt;
 
     // Handle defeat delay beat
     if (this.pendingDefeatTimer > 0) {
@@ -1025,7 +1137,11 @@ export class GameEngine {
     // Cutscene cinematic pan phase
     if (this.cutsceneTimer > 0 && this.cutscenePanX !== null) {
       this.cutsceneTimer -= dt;
-      const panTarget = Math.max(0, Math.min(Math.max(0, this.zone.width - this.width), this.cutscenePanX - this.width * 0.45));
+      const logicalW = this.getLogicalWidth();
+      const panTarget = Math.max(
+        0,
+        Math.min(Math.max(0, this.zone.width - logicalW), this.cutscenePanX - logicalW * 0.45)
+      );
       this.camX += (panTarget - this.camX) * Math.min(1, dt * 4.5);
       if (this.cutsceneTimer <= 0) {
         const lines = this.pendingCutsceneLines;
@@ -1096,16 +1212,72 @@ export class GameEngine {
         alpha: this.dashTimer > 0 ? 0.52 : 0.38,
         tint,
       });
-      if (this.afterimages.length > 7) this.afterimages.shift();
-      this.afterimageTimer = 0.04;
+      if (this.afterimages.length > 10) this.afterimages.shift();
+      this.afterimageTimer = 0.025;
     }
 
-    // Smooth camera tracking
+    // Update stylized sever shards with gravity & stone bounce physics
+    const gy = this.getGroundY();
+    for (const sh of this.severShards) {
+      sh.life -= dt;
+      sh.vy += 1260 * dt;
+      sh.x += sh.vx * dt;
+      sh.y += sh.vy * dt;
+      sh.rot += sh.vRot * dt;
+      if (sh.y >= gy - 6) {
+        sh.y = gy - 6;
+        if (sh.bounces < 2 && Math.abs(sh.vy) > 95) {
+          sh.vy = -sh.vy * 0.42;
+          sh.vx *= 0.68;
+          sh.vRot *= 0.62;
+          sh.bounces += 1;
+          this.spawnBurst(sh.x, gy - 4, '#8f1d1b', 5, 110);
+          this.inkSplatters.push({
+            x: sh.x,
+            y: gy + 2 + (Math.random() - 0.5) * 4,
+            rx: 12 + Math.random() * 14,
+            ry: 3 + Math.random() * 3,
+            life: 4.5,
+            maxLife: 4.5,
+            color: Math.random() > 0.4 ? '#4d1012' : '#1b1116',
+          });
+          if (this.inkSplatters.length > 36) this.inkSplatters.shift();
+        } else {
+          sh.vy = 0;
+          sh.vx *= 0.86;
+          sh.vRot *= 0.8;
+        }
+      }
+    }
+    this.severShards = this.severShards.filter((s) => s.life > 0);
+
+    // Update expanding sword impact shockwave rings
+    for (const r of this.slashRings) {
+      r.life -= dt;
+      const t = 1 - Math.max(0, r.life / r.maxLife);
+      r.r = r.maxR * (1 - Math.pow(1 - t, 3));
+    }
+    this.slashRings = this.slashRings.filter((r) => r.life > 0);
+
+    // Update diagonal blazing samurai cut lines
+    for (const sl of this.slashLines) {
+      sl.life -= dt;
+    }
+    this.slashLines = this.slashLines.filter((sl) => sl.life > 0);
+
+    // Fade stone ink splatters cleanly
+    for (const sp of this.inkSplatters) {
+      sp.life -= dt;
+    }
+    this.inkSplatters = this.inkSplatters.filter((sp) => sp.life > 0);
+
+    // Smooth camera tracking against logical viewport width
+    const logicalW = this.getLogicalWidth();
     const targetCam = Math.max(
       0,
-      Math.min(Math.max(0, this.zone.width - this.width), this.px - this.width * 0.42)
+      Math.min(Math.max(0, this.zone.width - logicalW), this.px - logicalW * 0.38)
     );
-    this.camX += (targetCam - this.camX) * Math.min(1, dt * 6.5);
+    this.camX += (targetCam - this.camX) * Math.min(1, dt * 7.2);
 
     if (this.comboDecay > 0) {
       this.comboDecay -= dt;
@@ -1199,7 +1371,10 @@ export class GameEngine {
       this.pAnimTime += dt;
     } else {
       const crouching = this.isCrouching();
-      const targetSpeed = computeMoveSpeed(this.saveData.upgrades, crouching);
+      const usingTouch = this.touch.left || this.touch.right;
+      const targetSpeed =
+        computeMoveSpeed(this.saveData.upgrades, crouching) *
+        (usingTouch ? this.touchSpeedMult : 1);
       if (inputDir !== 0) {
         this.pFacing = inputDir as 1 | -1;
         this.pvx = inputDir * targetSpeed;
@@ -1411,13 +1586,96 @@ export class GameEngine {
     const pts = computeComboScore(enemy.scoreReward + (stealth ? 120 : 0), this.combo + 1);
     this.score += pts;
     this.callbacks.onEarnHonor(enemy.honorReward + (stealth ? 8 : 0));
-    this.spawnBurst(enemy.x, this.getGroundY() - 46, '#d9533f', 24, 240);
+
+    const gy = this.getGroundY();
+    const isBoss = enemy.archetype === 'boss';
+    const isHeavy = isBoss || this.pAnim === 'attack3';
+    const strikeDir: 1 | -1 = this.px <= enemy.x ? 1 : -1;
+    const cutAngle =
+      this.pAnim === 'attack2' ? 0.36 : this.pAnim === 'attack3' ? -0.44 : -0.28;
+    enemy.koDir = strikeDir;
+    enemy.koCutAngle = cutAngle;
+
+    // Dramatic samurai ink-cinema burst, double shockwave ring & ground splatter!
+    this.spawnBurst(enemy.x, gy - 84, '#d92824', 34, 380);
+    this.spawnBurst(enemy.x, gy - 76, '#ffbd66', 22, 310);
+    this.spawnBurst(enemy.x, gy - 70, '#180f14', 22, 260);
+    this.slashRings.push(
+      {
+        x: enemy.x,
+        y: gy - 88,
+        r: 14,
+        maxR: isBoss ? 260 : 148,
+        life: isBoss ? 0.46 : 0.32,
+        maxLife: isBoss ? 0.46 : 0.32,
+        color: stealth ? '#5dd6cc' : '#ffcf74',
+      },
+      {
+        x: enemy.x,
+        y: gy - 88,
+        r: 6,
+        maxR: isBoss ? 190 : 104,
+        life: isBoss ? 0.34 : 0.22,
+        maxLife: isBoss ? 0.34 : 0.22,
+        color: '#e0392f',
+      }
+    );
+
+    // Blazing diagonal samurai slash-cut streaks across the enemy!
+    this.slashLines.push({
+      x: enemy.x,
+      y: gy - (isBoss ? 132 : 96),
+      angle: strikeDir * cutAngle,
+      len: isBoss ? 480 : 320,
+      life: isBoss ? 0.42 : 0.28,
+      maxLife: isBoss ? 0.42 : 0.28,
+      color: stealth ? '#5dd6cc' : '#ffbe5c',
+    });
+
+    // Immediate stone terrace ink splatter beneath finishing blow
+    for (let i = 0; i < (isBoss ? 6 : 3); i++) {
+      this.inkSplatters.push({
+        x: enemy.x + strikeDir * (12 + Math.random() * 72) - 18,
+        y: gy + 2 + (Math.random() - 0.5) * 8,
+        rx: 14 + Math.random() * 20,
+        ry: 3.5 + Math.random() * 3.5,
+        life: 5.2,
+        maxLife: 5.2,
+        color: i % 2 === 0 ? '#5c1113' : '#1b1116',
+      });
+    }
+
+    // Stylized tumbling mask/helm, armored arm/leg silhouettes, pauldron & broken scimitar!
+    const impulses = computeSeverShardImpulses(strikeDir, isHeavy);
+    for (const imp of impulses) {
+      this.severShards.push({
+        kind: imp.kind,
+        x: enemy.x + (Math.random() - 0.5) * 18,
+        y: gy - (imp.kind === 'helm' ? 136 : imp.kind === 'leg' ? 42 : 90),
+        vx: imp.vx,
+        vy: imp.vy,
+        rot: Math.random() * Math.PI,
+        vRot: imp.vRot,
+        life: isBoss ? 4.5 : 3.2,
+        maxLife: isBoss ? 4.5 : 3.2,
+        scale: isBoss ? 1.5 : 1.14,
+        isBoss,
+        bounces: 0,
+      });
+    }
+    if (this.severShards.length > 30) {
+      this.severShards.splice(0, this.severShards.length - 30);
+    }
+
+    // Punchy hitstop, brief crimson-gold impact flash, slow-mo finisher & camera kick!
+    this.hitstop = Math.max(this.hitstop, isBoss ? 0.19 : 0.105);
+    this.slowMoTimer = Math.max(this.slowMoTimer, computeKillSlowMo(isBoss, isHeavy, stealth));
+    this.deathFlash = isBoss ? 0.72 : isHeavy || stealth ? 0.42 : 0.28;
+    this.trauma = Math.min(1, this.trauma + (isBoss ? 0.95 : 0.52));
 
     // Check if boss defeated
-    if (enemy.archetype === 'boss') {
-      this.hitstop = 0.14;
-      this.trauma = 0.85;
-      this.pendingVictoryTimer = 1.4;
+    if (isBoss) {
+      this.pendingVictoryTimer = 1.65;
       this.showBanner('تاریک‌پیشه شکست خورد — سپیده‌دم نزدیک است');
     }
     this.emitHud(true);
@@ -1440,7 +1698,20 @@ export class GameEngine {
       e.scaleX += (1 - e.scaleX) * Math.min(1, dt * 12);
       e.scaleY += (1 - e.scaleY) * Math.min(1, dt * 12);
 
-      if (e.anim === 'ko') continue;
+      if (e.anim === 'ko') {
+        // Rising crimson/ash wisps as split halves dissolve into air
+        const maxKo = e.archetype === 'boss' ? 1.55 : 1.05;
+        if (e.animTime < maxKo && Math.random() < dt * 22) {
+          this.spawnBurst(
+            e.x + (Math.random() - 0.5) * 44,
+            gy - 40 - Math.random() * 88,
+            Math.random() > 0.35 ? '#261419' : '#d64532',
+            1,
+            95
+          );
+        }
+        continue;
+      }
 
       if (e.archetype === 'boss' && e.bossPhase === 1 && e.hp <= e.maxHp * 0.5) {
         e.bossPhase = 2;
@@ -2018,24 +2289,27 @@ export class GameEngine {
 
     const w = this.width;
     const h = this.height;
+    const scale = this.getWorldScale();
+    const lw = this.getLogicalWidth();
+    const lh = LOGICAL_VIEW_HEIGHT;
     const gy = this.getGroundY();
 
     // Screen shake (trauma^2)
-    const shake = this.trauma * this.trauma * 12;
+    const shake = this.trauma * this.trauma * 14;
     const sx = (Math.random() - 0.5) * 2 * shake;
     const sy = (Math.random() - 0.5) * 2 * shake;
 
     ctx.fillStyle = '#0e1928';
     ctx.fillRect(0, 0, w, h);
 
-    // Draw parallax painted backdrop
+    // Draw parallax painted backdrop covering full viewport cleanly
     const img = this.backdropImages[this.zone.backdrop];
     if (img && img.complete && img.naturalWidth > 0) {
       const aspect = img.naturalWidth / img.naturalHeight;
       const drawH = h;
       const drawW = Math.max(w * 1.18, drawH * aspect);
       const maxPan = Math.max(0, drawW - w);
-      const panRatio = Math.max(0, Math.min(1, this.camX / Math.max(1, this.zone.width - w)));
+      const panRatio = Math.max(0, Math.min(1, this.camX / Math.max(1, this.zone.width - lw)));
       ctx.drawImage(img, -panRatio * maxPan + sx * 0.35, sy * 0.35, drawW, drawH);
     } else {
       ctx.fillStyle = getBackdropFallbackGradient(this.zone.backdrop);
@@ -2054,12 +2328,13 @@ export class GameEngine {
     ctx.fillStyle = tint;
     ctx.fillRect(0, 0, w, h);
 
-    // World space
+    // Responsive logical world space (entire scene fits cleanly on mobile landscape!)
     ctx.save();
+    ctx.scale(scale, scale);
     ctx.translate(-this.camX + sx, sy);
 
     // Subtle carved stone terrace trim letting painted Persian courtyard floor shine through
-    const groundGrad = ctx.createLinearGradient(0, gy - 4, 0, h);
+    const groundGrad = ctx.createLinearGradient(0, gy - 4, 0, lh);
     if (this.zone.lighting === 'twilight') {
       groundGrad.addColorStop(0, 'rgba(28, 38, 52, 0.42)');
       groundGrad.addColorStop(1, 'rgba(10, 16, 26, 0.88)');
@@ -2074,7 +2349,7 @@ export class GameEngine {
       groundGrad.addColorStop(1, 'rgba(44, 32, 20, 0.78)');
     }
     ctx.fillStyle = groundGrad;
-    ctx.fillRect(0, gy, this.zone.width, h - gy + 30);
+    ctx.fillRect(0, gy, this.zone.width, lh - gy + 40);
 
     // Subtle sunlit stone seam line
     ctx.fillStyle = 'rgba(238, 212, 164, 0.22)';
@@ -2199,6 +2474,8 @@ export class GameEngine {
         alertLevel: e.alertLevel,
         isStealthGuard: e.isStealthGuard,
         bossPhase: e.bossPhase,
+        koDir: e.koDir ?? 1,
+        koCutAngle: e.koCutAngle ?? -0.32,
         lang: this.saveData.language,
         bank: this.spriteBank,
       });
@@ -2230,12 +2507,65 @@ export class GameEngine {
 
     // Advancing fire wall during escape sequence
     if (this.zone.chaseWallSpeed) {
-      drawChaseFireWall(ctx, this.chaseWallX, gy, h, this.worldTime);
+      drawChaseFireWall(ctx, this.chaseWallX, gy, lh, this.worldTime);
     }
 
     // Foreground stealth cover spots (overlap player softly!)
     for (const spot of this.zone.coverSpots) {
       drawCoverSpot(ctx, spot, gy, this.worldTime, this.spriteBank);
+    }
+
+    // Ground sumi-crimson ink splatters beneath finishing blows
+    for (const sp of this.inkSplatters) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(0.76, (sp.life / sp.maxLife) * 0.9));
+      ctx.fillStyle = sp.color;
+      ctx.beginPath();
+      ctx.ellipse(sp.x, sp.y, sp.rx, sp.ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Stylized tumbling armor / mask / blade finishing-blow shards
+    for (const sh of this.severShards) {
+      drawSeverShard(ctx, {
+        kind: sh.kind,
+        x: sh.x,
+        y: sh.y,
+        rot: sh.rot,
+        alpha: Math.min(1, sh.life / 0.8),
+        scale: sh.scale,
+        isBoss: sh.isBoss,
+      });
+    }
+
+    // Expanding razor impact shockwave rings
+    for (const r of this.slashRings) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, r.life / r.maxLife);
+      ctx.strokeStyle = r.color;
+      ctx.lineWidth = 4.5 * (r.life / r.maxLife);
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Blazing diagonal samurai cut-line streaks across slain enemies
+    for (const sl of this.slashLines) {
+      const a = Math.max(0, sl.life / sl.maxLife);
+      const len = sl.len * (1 + (1 - a) * 0.45);
+      ctx.save();
+      ctx.translate(sl.x, sl.y);
+      ctx.rotate(sl.angle);
+      ctx.globalAlpha = a;
+      ctx.fillStyle = '#c42724';
+      ctx.fillRect(-len / 2, -6 * a, len, 12 * a);
+      ctx.fillStyle = sl.color;
+      ctx.fillRect(-len / 2, -3 * a, len, 6 * a);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-len / 2, -1.2, len, 2.4);
+      ctx.restore();
     }
 
     // Projectiles
@@ -2296,6 +2626,18 @@ export class GameEngine {
       ctx.fill();
     }
     ctx.restore();
+
+    // Brief crisp crimson-gold samurai impact flash on finishing blow
+    if (this.deathFlash > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(0.45, this.deathFlash * 0.6);
+      ctx.fillStyle = '#ffdca0';
+      ctx.fillRect(0, 0, w, h);
+      ctx.globalAlpha = Math.min(0.28, this.deathFlash * 0.42);
+      ctx.fillStyle = '#c4231e';
+      ctx.fillRect(0, 0, w, h);
+      ctx.restore();
+    }
 
     // Critical low HP vignette
     if (this.phase === 'playing' && this.hp <= 2) {

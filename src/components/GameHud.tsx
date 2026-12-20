@@ -16,7 +16,6 @@ interface GameHudProps {
 export function GameHud({
   hud,
   showTouchControls = true,
-  isMobileMode = false,
   onToggleMute,
   onPause,
   onOpenCodex,
@@ -225,36 +224,28 @@ export function GameHud({
         )}
       </div>
 
-      {/* Bottom Area: Contextual Interact + Desktop Control Strip (NO clunky mobile buttons!) */}
+      {/* Bottom Area: Contextual Interact + Compact Mobile Gesture Strip */}
       {showTouchControls && !hud.isCutscene && (
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-1.5">
           {hud.nearPrompt && (
             <div className="flex justify-center">
               <button
                 type="button"
                 onClick={onInteract}
-                className="pointer-events-auto btn-primary-persian flex cursor-pointer items-center gap-2 rounded-md px-4 py-2 text-xs font-bold whitespace-nowrap sm:text-sm"
+                className="pointer-events-auto btn-primary-persian flex cursor-pointer items-center gap-2 rounded-md px-3.5 py-1.5 text-[11px] font-bold whitespace-nowrap sm:text-xs"
               >
                 <span>{hud.nearPrompt.label}</span>
-                {!isMobileMode && <span className="font-num text-[11px] opacity-85">[E]</span>}
               </button>
             </div>
           )}
 
-          {isMobileMode ? (
-            <div className="flex justify-center">
-              <span className="text-shadow-epic rounded bg-black/30 px-2.5 py-0.5 text-center text-[10px] text-[#efe2c6]/82">
-                {isEn
-                  ? 'Hold sides: run · ↑ jump · ↓ sneak · ←/→ dash · Tap enemy · ○ stone · Hold object'
-                  : 'نگه‌دار: دویدن · ↑ پرش · ↓ پنهان · ←/→ گریز · ضربه روی دشمن · ○ سنگ · نگه‌داشتن روی شیء'}
-              </span>
-            </div>
-          ) : (
-            <div className="hidden items-center justify-between text-shadow-epic text-[11px] text-[#e5d5b7]/78 lg:flex">
-              <span>{hud.objective}</span>
-              <span>{s.controlHintHud}</span>
-            </div>
-          )}
+          <div className="flex justify-center">
+            <span className="text-shadow-epic rounded bg-black/28 px-2.5 py-0.5 text-center text-[10px] text-[#efe2c6]/82">
+              {isEn
+                ? 'Hold sides: run · Drag out: sprint · ↑ Jump · ↓ Sneak · ←/→ Dash · Tap enemy · ○ Stone · Hold object'
+                : 'نگه‌دار: دویدن · کشیدن بیشتر: سرعت · ↑ پرش · ↓ پنهان · ←/→ گریز · ضربه روی دشمن · ○ سنگ · نگه‌داشتن روی شیء'}
+            </span>
+          </div>
         </div>
       )}
     </div>
